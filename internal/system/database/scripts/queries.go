@@ -787,6 +787,16 @@ var IRUpdateMirrorReviewTask = newQuery("CDS-IDR-10",
 				     match_reason = $8
 				 WHERE incoming_profile_id = $5 AND candidate_profile_id = $6 AND status = $7`)
 
+// IRReviewTaskPairExists checks whether the pair has a task in this direction, in any status.
+var IRReviewTaskPairExists = newQuery("CDS-IDR-26",
+	`SELECT COUNT(*) AS count FROM review_tasks
+				 WHERE incoming_profile_id = $1 AND candidate_profile_id = $2`)
+
+// IRDeleteReviewTaskOfPair deletes the task of the pair in this direction that has the given status.
+var IRDeleteReviewTaskOfPair = newQuery("CDS-IDR-27",
+	`DELETE FROM review_tasks
+				 WHERE incoming_profile_id = $1 AND candidate_profile_id = $2 AND status = $3`)
+
 // IRCancelRelatedReviewTasks cancels all PENDING tasks that reference either profile.
 var IRCancelRelatedReviewTasks = newQuery("CDS-IDR-11",
 	`UPDATE review_tasks

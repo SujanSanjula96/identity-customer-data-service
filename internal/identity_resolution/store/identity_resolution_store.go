@@ -130,35 +130,37 @@ func InsertReviewTask(ctx context.Context, orgID string, task model.ReviewTask) 
 	}
 	defer func() { _ = dbClient.Close() }()
 
-	// Mirror check: if the reverse pair already exists as PENDING,
-	// update its score/breakdown to reflect the latest data instead of creating a duplicate.
-	mirrorQuery := scripts.IRMirrorReviewTaskExists
-	mirrorRows, err := dbClient.ExecuteQueryContext(ctx, mirrorQuery,
+	// Mirror check: if the reverse pair already exists as PENDING, the pair keeps one task, in the
+	// direction of this evaluation, with its score and explanation.
+	mirrorRows, err := dbClient.ExecuteQueryContext(ctx, scripts.IRMirrorReviewTaskExists,
 		task.CandidateProfileID, task.IncomingProfileID, constants.ReviewStatusPending)
-	if err == nil && len(mirrorRows) > 0 {
-		if cnt, ok := mirrorRows[0]["count"]; ok {
-			var count int
-			switch c := cnt.(type) {
-			case int64:
-				count = int(c)
-			case float64:
-				count = int(c)
+	if err == nil && countOf(mirrorRows) > 0 {
+		// A merge cancels tasks and leaves their rows, so this direction can already have a row. A
+		// flip would then break the unique pair key, and the error would end the transaction of the
+		// caller. The pending mirror is deleted instead, and the row of this direction is reopened
+		// below.
+		pairRows, err := dbClient.ExecuteQueryContext(ctx, scripts.IRReviewTaskPairExists,
+			task.IncomingProfileID, task.CandidateProfileID)
+		if err != nil {
+			return reviewTaskError(task, err)
+		}
+		if countOf(pairRows) == 0 {
+			breakdownJSON, _ := json.Marshal(task.ScoreBreakdown)
+			_, err = dbClient.ExecuteQueryContext(ctx, scripts.IRUpdateMirrorReviewTask,
+				task.IncomingProfileID, task.CandidateProfileID,
+				task.MatchScore, string(breakdownJSON),
+				task.CandidateProfileID, task.IncomingProfileID, constants.ReviewStatusPending,
+				explanationJSON(task.Explanation))
+			if err != nil {
+				logger.Error(fmt.Sprintf("Store: failed to flip mirror task '%s' ↔ '%s'",
+					task.IncomingProfileID, task.CandidateProfileID), log.Error(err))
+				return reviewTaskError(task, err)
 			}
-			if count > 0 {
-				// Mirror task exists. Flip it so the latest profile
-				breakdownJSON, _ := json.Marshal(task.ScoreBreakdown)
-				updateQuery := scripts.IRUpdateMirrorReviewTask
-				_, updateErr := dbClient.ExecuteQueryContext(ctx, updateQuery,
-					task.IncomingProfileID, task.CandidateProfileID,
-					task.MatchScore, string(breakdownJSON),
-					task.CandidateProfileID, task.IncomingProfileID, constants.ReviewStatusPending,
-					explanationJSON(task.Explanation))
-				if updateErr != nil {
-					logger.Warn(fmt.Sprintf("Store: failed to flip mirror task '%s' ↔ '%s'",
-						task.IncomingProfileID, task.CandidateProfileID), log.Error(updateErr))
-				}
-				return nil
-			}
+			return nil
+		}
+		if _, err := dbClient.ExecuteQueryContext(ctx, scripts.IRDeleteReviewTaskOfPair,
+			task.CandidateProfileID, task.IncomingProfileID, constants.ReviewStatusPending); err != nil {
+			return reviewTaskError(task, err)
 		}
 	}
 
@@ -174,15 +176,36 @@ func InsertReviewTask(ctx context.Context, orgID string, task model.ReviewTask) 
 		task.MatchScore, task.Status, string(breakdownJSON), explanationJSON(task.Explanation))
 	if err != nil {
 		logger.Error("Store: failed to insert review task", log.Error(err))
-		return errors2.NewServerError(errors2.ErrorMessage{
-			Code:    errors2.IRReviewTaskFailed.Code,
-			Message: errors2.IRReviewTaskFailed.Message,
-			Description: fmt.Sprintf("Failed to create review task for profiles %s → %s",
-				task.IncomingProfileID, task.CandidateProfileID),
-		}, err)
+		return reviewTaskError(task, err)
 	}
 
 	return nil
+}
+
+// reviewTaskError is the error of a review task that could not be stored.
+func reviewTaskError(task model.ReviewTask, err error) error {
+	return errors2.NewServerError(errors2.ErrorMessage{
+		Code:    errors2.IRReviewTaskFailed.Code,
+		Message: errors2.IRReviewTaskFailed.Message,
+		Description: fmt.Sprintf("Failed to create review task for profiles %s → %s",
+			task.IncomingProfileID, task.CandidateProfileID),
+	}, err)
+}
+
+// countOf reads the count column of a COUNT(*) query.
+func countOf(rows []map[string]interface{}) int {
+	if len(rows) == 0 {
+		return 0
+	}
+	switch c := rows[0]["count"].(type) {
+	case int64:
+		return int(c)
+	case int:
+		return c
+	case float64:
+		return int(c)
+	}
+	return 0
 }
 
 // noReviewTask is a task ID that no review task has. Oracle stores an empty string as NULL, and
