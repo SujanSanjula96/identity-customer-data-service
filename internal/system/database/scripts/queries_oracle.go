@@ -101,6 +101,9 @@ var oracleStatements = map[string]string{
 	"CDS-IDR-09": `SELECT COUNT(*) AS "count" FROM review_tasks
 		WHERE incoming_profile_id = $1 AND candidate_profile_id = $2 AND status = $3`,
 
+	"CDS-IDR-26": `SELECT COUNT(*) AS "count" FROM review_tasks
+		WHERE incoming_profile_id = $1 AND candidate_profile_id = $2`,
+
 	"CDS-IDR-11": `UPDATE review_tasks
 		SET status = $1, resolved_at = ` + oracleNow + `, resolved_by = $2, resolution_notes = $3
 		WHERE id != $4 AND status = $5
