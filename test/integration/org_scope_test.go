@@ -544,6 +544,7 @@ func setUpOrgScopeAuth(t *testing.T) func() {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			constants.ActiveClaim:   true,
 			constants.ClientIDClaim: constants.ConsoleApp,
+			constants.UsernameClaim: setup.StubUsername(r),
 		})
 	}))
 
@@ -565,6 +566,7 @@ func setUpOrgScopeAuth(t *testing.T) func() {
 		AdminPassword:         orgScopeAdminPassword,
 	}
 	updated.TLS = config.TLSConfig{CertDir: certDir, TrustStore: "trust.pem"}
+	setup.UseStubIntrospection(&updated)
 	config.OverrideCDSRuntime(updated)
 
 	return func() {

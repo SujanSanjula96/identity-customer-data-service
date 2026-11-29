@@ -28,6 +28,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -102,6 +103,7 @@ func InstallAuthStub(t testing.TB, operations ...string) AuthStub {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			constants.ActiveClaim:   token == stub.ValidToken || token == stub.OtherToken || issued,
 			constants.ClientIDClaim: constants.ConsoleApp,
+			constants.UsernameClaim: StubUsername(r),
 			"scope":                 scope,
 		})
 	}))
@@ -131,6 +133,7 @@ func InstallAuthStub(t testing.TB, operations ...string) AuthStub {
 		RequiredScopes:        requiredScopes,
 	}
 	updated.TLS = config.TLSConfig{CertDir: certDir, TrustStore: "trust.pem"}
+	UseStubIntrospection(&updated)
 	updated.OrganizationManagement.Enabled = true
 	config.OverrideCDSRuntime(updated)
 
@@ -139,4 +142,23 @@ func InstallAuthStub(t testing.TB, operations ...string) AuthStub {
 		config.OverrideCDSRuntime(previous)
 	})
 	return stub
+}
+
+// StubUsername is the username that a stub identity server reports for a token that it introspects at
+// /t/{tenant}/oauth2/introspect: a user of that tenant, qualified with the tenant as the identity server
+// does. CDS checks the tenant of an opaque token of a primary organization against the path.
+func StubUsername(r *http.Request) string {
+	tenant := "carbon.super"
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/t/"); ok {
+		if end := strings.Index(rest, "/"); end > 0 {
+			tenant = rest[:end]
+		}
+	}
+	return "stub-user@" + tenant
+}
+
+// UseStubIntrospection sets the configuration so that the test identity provider can introspect tokens at
+// a stub identity server: the stub takes the client credentials with HTTP Basic auth.
+func UseStubIntrospection(cfg *config.Config) {
+	cfg.IDP.ServiceCredentials.IntrospectionAuth = config.IntrospectionAuthClientSecretBasic
 }

@@ -268,6 +268,7 @@ func setUpLinkAuth(t *testing.T) func() {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			constants.ActiveClaim:   active,
 			constants.ClientIDClaim: constants.ConsoleApp,
+			constants.UsernameClaim: setup.StubUsername(r),
 			"scope":                 linkTestScope,
 		})
 	}))
@@ -294,6 +295,7 @@ func setUpLinkAuth(t *testing.T) func() {
 		CertDir:    certDir,
 		TrustStore: "trust.pem",
 	}
+	setup.UseStubIntrospection(&updated)
 	config.OverrideCDSRuntime(updated)
 
 	return func() {

@@ -94,6 +94,7 @@ func newStubIS(t *testing.T, authServer config.AuthServerConfig) *stubIS {
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			constants.ActiveClaim:   active,
 			constants.ClientIDClaim: constants.ConsoleApp,
+			constants.UsernameClaim: "admin@acme",
 		})
 	}))
 	t.Cleanup(server.Close)
@@ -289,6 +290,100 @@ func TestValidateTokenForOrg_introspectsAnOpaqueTokenOnEveryRequest(t *testing.T
 	require.NoError(t, validate("opaque-token"))
 	assert.Equal(t, int32(2), stub.introspectionCalls.Load())
 	assert.Equal(t, int32(0), stub.jwksCalls.Load())
+}
+
+// introspectedClaimsIDP is the adapter of an identity provider that reports every token as an active
+// Console token, with the claims given.
+type introspectedClaimsIDP struct {
+	idp.Adapter
+	claims map[string]interface{}
+}
+
+func (a introspectedClaimsIDP) IntrospectToken(_ context.Context, _, _, _ string) (map[string]interface{}, error) {
+	introspected := map[string]interface{}{
+		constants.ActiveClaim:   true,
+		constants.ClientIDClaim: constants.ConsoleApp,
+	}
+	for name, value := range a.claims {
+		introspected[name] = value
+	}
+	return introspected, nil
+}
+
+// An opaque Console token of a primary organization has no organization claims, so its tenant comes from
+// the username, which the identity server qualifies with the tenant of the user.
+func TestValidateTokenForOrg_checksTheTenantOfAnOpaqueTokenOnAPrimaryOrgPath(t *testing.T) {
+	initRuntime(t)
+	t.Cleanup(func() { idp.SetAdapter(nil) })
+
+	tests := []struct {
+		name   string
+		path   string
+		claims map[string]interface{}
+		accept bool
+	}{
+		{"a local user of the tenant", "acme",
+			map[string]interface{}{constants.UsernameClaim: "admin@acme"}, true},
+		{"a federated user of the tenant", "acme",
+			map[string]interface{}{constants.UsernameClaim: "1d06d76c-27a8-453d-aa30-bfd6d67a7a7c@acme"}, true},
+		{"an email username", "acme",
+			map[string]interface{}{constants.UsernameClaim: "bob@example.com@acme"}, true},
+		{"a user of a secondary user store", "acme",
+			map[string]interface{}{constants.UsernameClaim: "SECONDARY/bob@acme"}, true},
+		{"the super tenant on its own path", "carbon.super",
+			map[string]interface{}{constants.UsernameClaim: "admin@carbon.super"}, true},
+		{"a user of another tenant", "acme",
+			map[string]interface{}{constants.UsernameClaim: "admin@globex"}, false},
+		{"a user of the super tenant", "acme",
+			map[string]interface{}{constants.UsernameClaim: "admin@carbon.super"}, false},
+		{"a name that holds the tenant of the path", "acme",
+			map[string]interface{}{constants.UsernameClaim: "admin@acme@globex"}, false},
+		{"a tenant that starts like the tenant of the path", "acme",
+			map[string]interface{}{constants.UsernameClaim: "admin@acme.evil"}, false},
+		{"a tenant in another case", "acme",
+			map[string]interface{}{constants.UsernameClaim: "admin@ACME"}, false},
+		{"a username without a tenant", "acme",
+			map[string]interface{}{constants.UsernameClaim: "admin"}, false},
+		{"a username that ends with the separator", "acme",
+			map[string]interface{}{constants.UsernameClaim: "admin@"}, false},
+		{"no username", "acme", map[string]interface{}{}, false},
+		{"the organization handle of the path", "acme",
+			map[string]interface{}{constants.OrgHandleClaim: "acme", constants.UsernameClaim: "admin@globex"}, true},
+		{"the organization handle of a sub organization", "acme",
+			map[string]interface{}{constants.OrgHandleClaim: "acmesub", constants.UsernameClaim: "admin@acme"},
+			false},
+		{"an organization ID without a handle", "acme",
+			map[string]interface{}{constants.OrgIDClaim: "8f9e2c1a-0d4b-4c6e-9a7f-3b2d1e0c5a6b",
+				constants.UsernameClaim: "admin@acme"}, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			idp.SetAdapter(introspectedClaimsIDP{claims: test.claims})
+			_, err := ValidateTokenForOrg("opaque-token", test.path, test.path, "")
+			if test.accept {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
+}
+
+// A sub organization path checks the org_id claim. The username plays no part.
+func TestValidateTokenForOrg_checksTheOrgIDOfAnOpaqueTokenOnASubOrgPath(t *testing.T) {
+	initRuntime(t)
+	t.Cleanup(func() { idp.SetAdapter(nil) })
+	const subOrgID = "8f9e2c1a-0d4b-4c6e-9a7f-3b2d1e0c5a6b"
+
+	idp.SetAdapter(introspectedClaimsIDP{claims: map[string]interface{}{
+		constants.OrgIDClaim: subOrgID, constants.OrgHandleClaim: "acmesub", constants.UsernameClaim: "admin@acme",
+	}})
+	_, err := ValidateTokenForOrg("opaque-token", "acme", "acme", subOrgID)
+	assert.NoError(t, err)
+
+	idp.SetAdapter(introspectedClaimsIDP{claims: map[string]interface{}{constants.UsernameClaim: "admin@acme"}})
+	_, err = ValidateTokenForOrg("opaque-token", "acme", "acme", subOrgID)
+	assert.Error(t, err, "a token of the primary organization is refused on a sub organization path")
 }
 
 func TestIntrospectionClient_isBuiltOncePerConfiguration(t *testing.T) {

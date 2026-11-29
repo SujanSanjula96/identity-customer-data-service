@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,9 +124,7 @@ func ValidateTokenForOrg(token, orgHandle, primaryHandle, pathOrgID string) (map
 			logger.Debug(fmt.Sprintf("Opaque token is for organization '%s', not for '%s'", tokenOrgID, pathOrgID))
 			return nil, unauthorizedError()
 		}
-	} else if tokenOrg, ok := introspectionClaims[constants.OrgHandleClaim].(string); ok && tokenOrg != "" &&
-		tokenOrg != orgHandle {
-		logger.Debug(fmt.Sprintf("Opaque token is for organization '%s', not for '%s'", tokenOrg, orgHandle))
+	} else if !isOpaqueTokenOfPrimaryOrg(introspectionClaims, orgHandle) {
 		return nil, unauthorizedError()
 	}
 
@@ -143,6 +142,43 @@ func ValidateTokenForOrg(token, orgHandle, primaryHandle, pathOrgID string) (map
 
 	// Return introspection claims (no org info, but that's expected for opaque tokens)
 	return introspectionClaims, nil
+}
+
+// isOpaqueTokenOfPrimaryOrg reports whether the introspection claims of an opaque token show that the
+// token was issued in the primary organization orgHandle.
+//
+// A token of a sub organization names its organization in org_handle, which must be orgHandle. A token
+// of a primary organization names no organization, so its tenant is read from the username, which the
+// identity server qualifies with the tenant of the user: "<name>@<tenant>". The tenant is the part after
+// the last '@', because a name can hold an '@' and a tenant domain cannot.
+func isOpaqueTokenOfPrimaryOrg(claims map[string]interface{}, orgHandle string) bool {
+	logger := log.GetLogger()
+
+	if tokenOrg, _ := claims[constants.OrgHandleClaim].(string); tokenOrg != "" {
+		if tokenOrg != orgHandle {
+			logger.Debug(fmt.Sprintf("Opaque token is for organization '%s', not for '%s'", tokenOrg, orgHandle))
+			return false
+		}
+		return true
+	}
+	if tokenOrgID, _ := claims[constants.OrgIDClaim].(string); tokenOrgID != "" {
+		logger.Debug(fmt.Sprintf("Opaque token names the organization '%s' but no organization handle",
+			tokenOrgID))
+		return false
+	}
+
+	// The username is personal data, so only its tenant is logged.
+	username, _ := claims[constants.UsernameClaim].(string)
+	at := strings.LastIndex(username, "@")
+	if at < 0 || at == len(username)-1 {
+		logger.Debug(fmt.Sprintf("Opaque token for organization '%s' has no tenant in its username", orgHandle))
+		return false
+	}
+	if tenant := username[at+1:]; tenant != orgHandle {
+		logger.Debug(fmt.Sprintf("Opaque token is for tenant '%s', not for '%s'", tenant, orgHandle))
+		return false
+	}
+	return true
 }
 
 // IsJWT is a simple check to determine if the token is a JWT based on its structure

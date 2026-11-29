@@ -27,6 +27,8 @@ import (
 	"github.com/google/uuid"
 
 	orgModel "github.com/wso2/identity-customer-data-service/internal/organization/model"
+	"github.com/wso2/identity-customer-data-service/internal/system/client"
+	"github.com/wso2/identity-customer-data-service/internal/system/config"
 	"github.com/wso2/identity-customer-data-service/internal/system/database/provider"
 	"github.com/wso2/identity-customer-data-service/internal/system/database/rows"
 	"github.com/wso2/identity-customer-data-service/internal/system/database/scripts"
@@ -80,6 +82,22 @@ func (testIdentityProvider) GetOrganization(context.Context, string, string) (*i
 
 func (testIdentityProvider) IdentityAttributeSourceHandle(_ string, primaryHandle string) string {
 	return primaryHandle
+}
+
+// Test client credentials that the test identity provider introspects tokens with.
+const (
+	testIntrospectionClientID     = "test-introspection-client"
+	testIntrospectionClientSecret = "test-introspection-secret"
+)
+
+// IntrospectToken introspects the token at the introspection endpoint of the primary organization,
+// /t/{primaryHandle}/oauth2/introspect, as the WSO2 IS adapter does with the service credentials of the
+// organization. A stub identity server reads the tenant from that path (StubUsername). The stub has to
+// take the client credentials with HTTP Basic auth (UseStubIntrospection).
+func (testIdentityProvider) IntrospectToken(_ context.Context, token, _, primaryHandle string) (
+	map[string]interface{}, error) {
+	return client.NewIdentityClient(config.GetCDSRuntime().Config).IntrospectTokenAsOrg(token, primaryHandle,
+		testIntrospectionClientID, testIntrospectionClientSecret)
 }
 
 func ensureTestOrg(ctx context.Context, handle string) (orgModel.Ref, error) {
