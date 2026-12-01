@@ -19,6 +19,7 @@
 package cache
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -31,17 +32,22 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-func TestGetDropsAnExpiredEntry(t *testing.T) {
-	c := NewCache(10 * time.Millisecond)
-	c.Set("k", "v")
+// set stores the value. The in-memory cache never fails.
+func set(c *inMemoryCache[any], key string, value any) {
+	_ = c.Set(context.Background(), key, value)
+}
 
-	if _, found := c.Get("k"); !found {
+func TestGetDropsAnExpiredEntry(t *testing.T) {
+	c := newInMemoryCache[any](10 * time.Millisecond)
+	set(c, "k", "v")
+
+	if _, found := c.Get(context.Background(), "k"); !found {
 		t.Fatal("entry should be readable before it expires")
 	}
 
 	time.Sleep(20 * time.Millisecond)
 
-	if _, found := c.Get("k"); found {
+	if _, found := c.Get(context.Background(), "k"); found {
 		t.Error("expired entry should not be readable")
 	}
 	if c.Len() != 0 {
@@ -53,10 +59,10 @@ func TestGetDropsAnExpiredEntry(t *testing.T) {
 // to Get but still held its slot, and nothing ever removed it. Keyed by something
 // high-cardinality — an email address — the map grew for the life of the process.
 func TestExpiredEntriesDoNotAccumulate(t *testing.T) {
-	c := NewCache(time.Millisecond)
+	c := newInMemoryCache[any](time.Millisecond)
 
 	for i := 0; i < initialSweepThreshold*3; i++ {
-		c.Set(fmt.Sprintf("value-%d@example.com", i), i)
+		set(c, fmt.Sprintf("value-%d@example.com", i), i)
 		if i%64 == 0 {
 			time.Sleep(2 * time.Millisecond)
 		}
@@ -72,30 +78,30 @@ func TestExpiredEntriesDoNotAccumulate(t *testing.T) {
 
 // TestLiveEntriesSurviveASweep checks the sweep only removes what has actually expired.
 func TestLiveEntriesSurviveASweep(t *testing.T) {
-	c := NewCache(time.Hour)
+	c := newInMemoryCache[any](time.Hour)
 
 	for i := 0; i < initialSweepThreshold+50; i++ {
-		c.Set(fmt.Sprintf("k%d", i), i)
+		set(c, fmt.Sprintf("k%d", i), i)
 	}
 
 	if c.Len() != initialSweepThreshold+50 {
 		t.Errorf("unexpired entries were dropped: have %d, wrote %d",
 			c.Len(), initialSweepThreshold+50)
 	}
-	if _, found := c.Get("k0"); !found {
+	if _, found := c.Get(context.Background(), "k0"); !found {
 		t.Error("the first entry should still be present")
 	}
 }
 
 func TestSetRefreshesExpiry(t *testing.T) {
-	c := NewCache(40 * time.Millisecond)
-	c.Set("k", "first")
+	c := newInMemoryCache[any](40 * time.Millisecond)
+	set(c, "k", "first")
 
 	time.Sleep(25 * time.Millisecond)
-	c.Set("k", "second")
+	set(c, "k", "second")
 	time.Sleep(25 * time.Millisecond)
 
-	value, found := c.Get("k")
+	value, found := c.Get(context.Background(), "k")
 	if !found {
 		t.Fatal("re-setting a key should extend its life")
 	}
@@ -105,14 +111,14 @@ func TestSetRefreshesExpiry(t *testing.T) {
 }
 
 func TestConcurrentReadsAndWrites(t *testing.T) {
-	c := NewCache(5 * time.Millisecond)
+	c := newInMemoryCache[any](5 * time.Millisecond)
 	done := make(chan struct{})
 
 	for w := 0; w < 4; w++ {
 		go func(w int) {
 			for i := 0; i < 500; i++ {
-				c.Set(fmt.Sprintf("w%d-k%d", w, i), i)
-				c.Get(fmt.Sprintf("w%d-k%d", w, i/2))
+				set(c, fmt.Sprintf("w%d-k%d", w, i), i)
+				c.Get(context.Background(), fmt.Sprintf("w%d-k%d", w, i/2))
 			}
 			done <- struct{}{}
 		}(w)
