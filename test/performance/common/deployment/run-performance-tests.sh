@@ -10,7 +10,9 @@
 # Before the tests, the script makes the seed profiles for T5 to T8 and S1 to S4
 # (-S, one time for each stack) and saves a snapshot of the CDS database. The
 # scenarios restore the snapshot. If the CDS database already has the seed (a
-# stack from an RDS snapshot), the script makes only the IS users and the dump. During the tests, tools/queue-monitor.sh records the
+# stack from an RDS snapshot), the script makes only the IS users and the dump.
+# If the stack has the dump of a smaller seed, the script restores it and adds
+# only the new rows. During the tests, tools/queue-monitor.sh records the
 # unification queue each 10 seconds (results/queue.csv).
 
 set -uo pipefail
@@ -90,6 +92,22 @@ if [ "$seed_count" -gt 0 ] && [ ! -s "$SNAPSHOT" ]; then
         echo "# Seed: the CDS database has $profiles_now profiles (RDS snapshot). Make the IS users and the dump."
         {
             timed python3 "$tools/cds-admin.py" is-users seed-user- 0 "$seed_count" &&
+                timed python3 "$tools/cds-admin.py" snapshot "$SNAPSHOT.tmp" &&
+                mv "$SNAPSHOT.tmp" "$SNAPSHOT"
+        } >"$results_dir/seed.log" 2>&1 || { echo "The seed failed. See $results_dir/seed.log" >&2; cat "$results_dir/seed.log" >&2; }
+    elif prev="$(find "$bundle_dir" -maxdepth 1 -name 'seed-*.dump' | sed 's/.*seed-\([0-9]*\)\.dump$/\1/' \
+            | grep -E '^[0-9]+$' | sort -n | awk -v c="$seed_count" '$1 < c' | tail -n 1)" && [ -n "$prev" ]; then
+        # A smaller seed of this stack exists (for example 100,000 before 1 million). The seed
+        # rows depend only on their index, so restore the smaller seed and add the rows from
+        # its count. The result has the same rows as a new seed of seed_count rows.
+        echo "# Seed: extend seed-$prev.dump to $seed_count profiles, then a snapshot of the CDS database"
+        {
+            timed python3 "$tools/cds-admin.py" restore "$bundle_dir/seed-$prev.dump" &&
+                timed python3 "$tools/data-gen.py" seed "$seed_count" "$bundle_dir/seed.csv" &&
+                awk -F, -v p="$prev" 'NR == 1 || $1 >= p' "$bundle_dir/seed.csv" >"$bundle_dir/seed-extra.csv" &&
+                timed python3 "$tools/cds-admin.py" is-users seed-user- "$prev" $(( seed_count - prev )) &&
+                timed python3 "$tools/cds-admin.py" load-seed "$bundle_dir/seed-extra.csv" &&
+                timed python3 "$tools/cds-admin.py" wait-queue &&
                 timed python3 "$tools/cds-admin.py" snapshot "$SNAPSHOT.tmp" &&
                 mv "$SNAPSHOT.tmp" "$SNAPSHOT"
         } >"$results_dir/seed.log" 2>&1 || { echo "The seed failed. See $results_dir/seed.log" >&2; cat "$results_dir/seed.log" >&2; }
