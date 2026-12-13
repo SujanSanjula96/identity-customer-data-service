@@ -38,7 +38,7 @@ of the AWS account.
 |------------|----------------|-------------------|---------------|------------------|---------------------|-----------------|
 | Single Node 2 Core | 1 | `c6i.large` | 1 | `c6i.xlarge` | `db.m6i.2xlarge` | 60 |
 | Two Node 2 Core | 2 | `c6i.large` | 2 | `c6i.xlarge` | `db.m6i.2xlarge` | 60 |
-| Two Node 4 Core | 2 | `c6i.xlarge` | 2 | `c6i.xlarge` | `db.m6i.4xlarge` | 100 |
+| Two Node 4 Core | 2 | `c6i.xlarge` | 2 | `c6i.xlarge` | `db.m6i.2xlarge` | 100 |
 
 Keep the template defaults for the other parameters (nginx and bastion `c6i.xlarge`,
 ActiveMQ `c6i.large`, IS database `db.m6i.large`, CDS database storage 100 GB).
@@ -91,7 +91,7 @@ Two stacks run at the same time. Each level runs 5 minutes with 1 minute of warm
 | Passes | How much do the results change from one pass to the next? | Stack B: the 3 levels of T1 at 50 users |
 | Disk | How fast does the CDS log grow on 2-core and 4-core nodes? | `disk-usage.csv` |
 
-### Stack A: Two Node 4 Core (about 5 hours, about USD 14)
+### Stack A: Two Node 4 Core (about 5 hours, about USD 10)
 
 Use the Two Node 4 Core parameters. Test options:
 
