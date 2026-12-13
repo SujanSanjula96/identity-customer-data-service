@@ -1,11 +1,13 @@
 # CDS 1.0.0 publication runs
 
-This file gives the runs for the public performance results of CDS 1.0.0. There are two
+This file gives the runs for the public performance results of CDS 1.0.0. There are three
 parts:
 
 1. A pilot: one day with two stacks. The pilot settles the open questions. Its numbers are
    internal only. Do not publish them.
-2. The final runs: the published numbers come only from these runs.
+2. Two informational runs (C and D) for the risks that the pilot found. Their numbers are
+   also internal only.
+3. The final runs: the published numbers come only from these runs.
 
 The README gives the options of the scripts. Each AWS run needs the approval of the owner
 of the AWS account.
@@ -166,6 +168,79 @@ Test options:
 | Passes | The headline always gets 3 passes (the median). If the 3 pilot results differ by more than 5 %, the other deployments also get 3 passes. |
 | Disk | If a 4-core node writes more than 3 GB of log in one hour, use 150 GB for `CDSNodeDiskGB`. |
 | Snapshot reuse | The first final stack from a snapshot is the check. If CDS cannot call IS on that stack, seed it from zero (`CDSDBSnapshotId` empty). |
+
+## Part 1b: informational runs C and D
+
+The pilot used 5-minute levels. The final runs use 15-minute levels, and some risks show
+only with the longer levels. Run C checks these risks on the headline deployment. Run D
+shows if Three Node 2 Core scales before its final run. Both stacks start from the RDS
+snapshot `cds-1-0-0-seed-100k` of pilot B.
+
+| Run | Deployment | Questions | Time |
+|-----|------------|-----------|------|
+| C | Two Node 2 Core | 1. Can the broker hold the backlog of a 15-minute closed T3 level (more than 1 million jobs), and with which heap? 2. Where is the sign-in limit with the new poll backoff? 3. Can IS add the users of a 15-minute T6 level at 100 users (about 2.3 million) in an acceptable time? 4. Does a stack from the snapshot work with the saved `secrets.env`? 5. Do S1 and S4 give the same result with R6? | about 5 h |
+| D | Three Node 2 Core | What is the peak of T1, T2, and T3 on three nodes? Which component is the limit? | about 3 h |
+
+### Stack parameters (C and D)
+
+As Two Node 2 Core in the table above, with these differences:
+
+| Parameter | Run C | Run D |
+|-----------|-------|-------|
+| `CDSNodeCount` | 2 | **3** |
+| `ActiveMQInstanceType` | **`c6i.xlarge`** | **`c6i.xlarge`** |
+| `CDSDBSnapshotId` | `cds-1-0-0-seed-100k` | `cds-1-0-0-seed-100k` |
+| `CDSDBPassword`, `ISDBPassword` | the values of pilot B | the values of pilot B |
+
+Before the setup, copy the `secrets.env` of pilot B into the run directory. CDS needs its
+`SERVICE_CREDENTIALS_ENCRYPTION_KEY`, and the database passwords in the file must match the
+stack.
+
+### Run C
+
+Part 1 (the risks without a large backlog):
+
+```
+start-performance.sh -D ... -M c6i.xlarge -Q 5g -E db.m6i.2xlarge -s cds-1-0-0-seed-100k -- \
+  -d 15 -w 5 -u R6 -X level -q 10 \
+  -i t4_login_sync_rate,t6_profile_link_exact,s1_,s4_ \
+  -L "t4_login_sync_rate=100 150 200 300" -L "t6_profile_link_exact=100" \
+  -L "s1_search_exact_email=50" -L "s4_list_by_last_name=50"
+```
+
+Part 2 (the broker backlog, last, because a broker failure can stop the run). Start it on the
+bastion node after part 1 is collected:
+
+```
+-d 15 -w 5 -u R6 -X level -q 60 -i t3_registration_sync -e _rate -L "t3_registration_sync=100"
+```
+
+`-q 60` lets the queue drain after the level, so that `queue.csv` shows the broker heap for
+the full backlog and the drain.
+
+### Run D
+
+```
+three-node-cluster/start-performance.sh -D ... -M c6i.xlarge -Q 5g -E db.m6i.2xlarge -s cds-1-0-0-seed-100k -- \
+  -d 5 -w 1 -u R6 -X level -q 10 -c "10 50 100 200" \
+  -i t1_anonymous_profile_creation,t2_profile_update,t3_registration_sync -e _rate
+```
+
+For both runs, record the CPU of the CDS database from CloudWatch (read only) for the time of
+the run.
+
+### Decisions from C and D
+
+| Result | Decision |
+|--------|----------|
+| The broker holds the T3 backlog with a 5 GB heap | Use `c6i.xlarge` and `-Q 5g` for ActiveMQ in all final runs, and state the broker size in the test conditions. |
+| The broker fails | Give the largest backlog that it held in the internal report. For the final runs, either a larger broker, or shorter closed T3 and T6 levels. Decide before the final runs. |
+| The sign-in limit | The sign-in rates of the final runs: the rates up to the last sustained rate, and one rate above it. |
+| The T6 user insert time | If it is more than 10 minutes for one level, make the IS users before the run, in one step. |
+| The snapshot works | All final stacks start from the snapshot. |
+| S1 and S4 with R6 differ by less than 5 % from R5 | Publish them with R6. |
+| Three Node 2 Core: the T1 peak is 1.3 times or more the Two Node 2 Core peak | Keep it in the matrix. Its fixed rates are 25, 50, and 75 % of its run D peak. |
+| Three Node 2 Core: less than 1.3 times | Name the limit (database or other). Ask the reviewers if the deployment stays in the matrix, before its final run. |
 
 ## Part 2: final runs
 

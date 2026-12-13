@@ -106,10 +106,10 @@ Parameters:
     Default: c6i.xlarge
     AllowedValues: [c6i.large, c6i.xlarge, c6i.2xlarge]
   ActiveMQInstanceType:
-    Description: The instance type of the ActiveMQ node.
+    Description: The instance type of the ActiveMQ node. A large unification backlog needs a large broker heap (start-performance.sh -Q).
     Type: String
     Default: c6i.large
-    AllowedValues: [c6i.large, c6i.xlarge]
+    AllowedValues: [c6i.large, c6i.xlarge, c6i.2xlarge]
   ISInstanceType:
     Description: The instance type of the Identity Server node.
     Type: String

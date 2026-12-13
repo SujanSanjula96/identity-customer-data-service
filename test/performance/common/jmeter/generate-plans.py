@@ -266,6 +266,17 @@ if (body.contains("\\"merged_to\\":{") || body.contains("\\"merged_from\\":[{"))
     vars.put("mergeSeen", String.valueOf(prev.getEndTime()))
 }
 vars.put("polls", String.valueOf((vars.get("polls") as int) + 1))'''
+# The poll settings come from JMeter properties (-J or the runner). They go to
+# variables, so that the groovy expressions below have no function commas.
+POLL_PROPS = "".join(f'vars.put("{k}", props.getProperty("{k}", "{v}"))\n' for k, v in
+                     [("pollFastMs", "25"), ("pollFastCount", "8"), ("pollGrowth", "1.5"),
+                      ("pollMaxMs", "1000"), ("pollLimitMs", "60000")])
+POLL_WHILE = ('${__groovy(vars.get("mergeSeen") == "0" && System.currentTimeMillis() - (vars.get("loginDone") as long)'
+              ' < (vars.get("pollLimitMs") as long))}')
+POLL_WAIT = ('${__groovy(int n = vars.get("polls") as int; double f = vars.get("pollFastMs") as double;'
+             ' int c = vars.get("pollFastCount") as int; double m = vars.get("pollMaxMs") as double;'
+             ' double d = n < c ? f : f * ((vars.get("pollGrowth") as double) ** (n - c + 1));'
+             ' String.valueOf((long) (d > m ? m : d)))}')
 def t4_plan(rate):
   return plan(
     "Login Sync" + (" (fixed rate)" if rate else ""),
@@ -273,7 +284,10 @@ def t4_plan(rate):
     "(POST_ADD_USER, a permanent profile). 1: the application makes an anonymous profile. "
     "2: the visitor does an action (PATCH /profiles/Me with the cds_profile cookie). "
     "3: IS sends AUTHENTICATION_SUCCESS with the cookie. 4: poll GET /profiles/{anonymous id} "
-    "each 25 ms for 2 s, then each 250 ms, until the merge shows (merged_to or merged_from), at most 60 s. 5: the time from "
+    "until the merge shows (merged_to or merged_from), at most pollLimitMs (60000) after step 3. The first "
+    "pollFastCount (8) polls wait pollFastMs (25 ms). After that, each wait is pollGrowth (1.5) times the "
+    "wait before, to at most pollMaxMs (1000 ms). A slow merge then gets few polls, so the polls of the "
+    "test client do not load CDS. 5: the time from "
     "the response of step 3 to the first poll that shows the merge. Measured: 3 Login Sync and 5 Time To Merge."
     + (" Open model: the sign-in flows start at a fixed rate (property rate, flows for each second). "
        "The timer is on step 0, so the rate is the rate of new flows, and the polls do not count." if rate else ""),
@@ -282,6 +296,7 @@ def t4_plan(rate):
     thread_group("Visitors",
         jsr223("JSR223Sampler", "Prepare iteration",
                'vars.put("userId", UUID.randomUUID().toString())\nvars.put("mergeSeen", "0")\nvars.put("polls", "0")\nvars.put("mergeMs", "")\n'
+               + POLL_PROPS +
                'SampleResult.setIgnore()') + "<hashTree/>" +
         http("0 Register User", "POST", PROFILES + "/sync",
              '{"event":"POST_ADD_USER","userId":"${userId}","orgHandle":"${ORG}","claims":{'
@@ -298,11 +313,10 @@ def t4_plan(rate):
              BASIC_SYNC, assert_code(["200"]) +
              jsr223("JSR223PostProcessor", "Record the login time", 'vars.put("loginDone", String.valueOf(prev.getEndTime()))') + "<hashTree/>") +
         f'<WhileController guiclass="WhileControllerGui" testclass="WhileController" testname="Until merged" enabled="true">'
-        f'{s("WhileController.condition", "${__groovy(vars.get(\"mergeSeen\") == \"0\" && (vars.get(\"polls\") as int) < 312)}")}'
+        f'{s("WhileController.condition", POLL_WHILE)}'
         f'</WhileController><hashTree>' +
         http("4 Poll Merge", "GET", PROFILES + "/${anonId}", None, BEARER,
-             timer_ms('${__groovy((vars.get("polls") as int) < 80 ? 25 : 250)}',
-                      "Wait 25 ms (first 80 polls), then 250 ms") +
+             timer_ms(POLL_WAIT, "Wait: pollFastMs for the first pollFastCount polls, then pollGrowth times more, to pollMaxMs") +
              jsr223("JSR223PostProcessor", "Check the merge", poll_check) + "<hashTree/>") +
         '</hashTree>' +
         jsr223("JSR223Sampler", "5 Time To Merge", merge_time) + "<hashTree/>"))

@@ -38,7 +38,7 @@ performance work (`cds-test-cases-plan.md`). `perf-test-cds.sh -l` lists the sce
 | `t1_anonymous_profile_creation` | T1. A new visitor arrives. `POST /profiles` with no cookie. | users | `1 Create Profile` |
 | `t2_profile_update` | T2. `PATCH /profiles/{id}` with 2 traits (no rule attribute). | users | `1 Update Profile` |
 | `t3_registration_sync` | T3. IS sends `POST_ADD_USER` (Basic authentication, no call to IS). | users | `1 Registration Sync` |
-| `t4_login_sync` | T4. Register, anonymous profile, activity, `AUTHENTICATION_SUCCESS`, then poll until the merge shows. | users | `3 Login Sync`, `5 Time To Merge` |
+| `t4_login_sync` | T4. Register, anonymous profile, activity, `AUTHENTICATION_SUCCESS`, then poll until the merge shows. The first 8 polls wait 25 ms; after that each wait is 1.5 times the wait before, to at most 1 s, so that the polls of a slow merge do not load CDS (properties `pollFastMs`, `pollFastCount`, `pollGrowth`, `pollMaxMs`, `pollLimitMs`). | users | `3 Login Sync`, `5 Time To Merge` |
 | `t5_profile_link` | T5. Anonymous profile, add rule attributes, `POST /profiles/link`. Rule set R1, no matching data. | users | `3 Link Profile` |
 | `t6_profile_link_fuzzy` | T6. As T5, with rule set R4. 20 % of the rows match a seed profile with typos. | users | `3 Link Profile` |
 | `t7_unification_r1` to `_r5` | T7. Anonymous profiles with rule attributes at a fixed arrival rate: 20 % exact, 20 % fuzzy, 60 % no match. | rate | `1 Create Profile`, and the queue statistics |
@@ -51,7 +51,7 @@ performance work (`cds-test-cases-plan.md`). `perf-test-cds.sh -l` lists the sce
 | `t3_registration_sync_rate` | T3 at a fixed rate. | rate (default `400 800 1200`) | `1 Registration Sync` |
 | `t4_login_sync_rate` | T4 at a fixed rate of new sign-in flows. | rate (default `50 100 200 300 500`) | `3 Login Sync`, `5 Time To Merge` |
 | `t7_backlog_r6`, `_r7` | The matching backlog: the `drain` level only, with rule set R6 or R7. | rate (`drain`) | the drain time in `queue-summary.csv` |
-| `s1_search_exact_email` | S1. `GET /profiles?filter=traits.email eq <email>`. Each email belongs to a seed profile; a response without a profile is an error. | users (default `10 50 100`) | `1 Search Exact Email` |
+| `s1_search_exact_email` | S1. `GET /profiles?filter=traits.email eq <email>`. Each email belongs to a seed profile; a response without a profile is an error. Rule set R6, as S3 and S4. | users (default `10 50 100`) | `1 Search Exact Email` |
 | `s2_search_fuzzy_name` | S2. `GET /profiles?fuzzyFilter=traits.first_name eq <typo> and traits.last_name eq <name>`. Rule set R5 (the fuzzy name rules). | users (default `10 50 100`) | `1 Search Fuzzy Name` |
 | `s3_search_contains_email` | S3. `GET /profiles?filter=traits.email co <local part>`. | users (default `10 50 100`) | `1 Search Contains Email` |
 | `s4_list_by_last_name` | S4. `GET /profiles?filter=traits.last_name eq <name>&page_size=20`. | users (default `10 50 100`) | `1 List By Last Name` |
@@ -111,7 +111,8 @@ users of the seed profiles and the dump. `seed.log` has the time of each seed st
 **Results.** In addition to `summary.csv`:
 
 - `queue.csv`: the unification queue each 10 seconds (size, enqueue count, dequeue count,
-  consumers), from the ActiveMQ console (Jolokia).
+  consumers), and the broker heap (used and maximum MB) and memory and store usage (%), from
+  the ActiveMQ console (Jolokia).
 - `queue-summary.csv`: for each level with a data file, the enqueue and dequeue rates,
   the worker capacity (the dequeue rate while the queue has a backlog), the queue growth,
   and the drain time.
@@ -263,6 +264,11 @@ for `two-node-cluster` and `three-node-cluster`. With 2 IS nodes:
   to IS use client credentials and token validation, so they do not need sticky sessions.
 - The deployment has one ActiveMQ broker. CDS connects to one broker address, and the CDS
   worker on each CDS node reads the same queue.
+- The broker heap is 2 GB by default (`start-performance.sh -Q`). A 2 GB broker failed at a
+  backlog of about 600,000 jobs, and after the heap error its store had a record that it could
+  not read. Thus the broker stops at the first heap error (`-XX:+ExitOnOutOfMemoryError`),
+  writes a heap dump to `/opt/activemq/data`, and systemd starts it again. For a large
+  backlog, use a larger ActiveMQ node (`-M`) and about 60 % of its memory as the heap.
 
 All patterns send the IS requests through nginx, so that all patterns have the same path.
 

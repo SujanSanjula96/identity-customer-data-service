@@ -106,7 +106,27 @@ sudo grep -q "^broker.user=$BROKER_USER\$" "$install_dir/conf/credentials.proper
 
 # bin/env reads ACTIVEMQ_OPTS_MEMORY near the top of the file, so a line at the
 # end has no effect. Put the value before that use.
-sudo sed -i "1a ACTIVEMQ_OPTS_MEMORY=\"-Xms$heap -Xmx$heap\"" "$install_dir/bin/env"
+# After a heap error the broker can write a store record that it cannot read
+# again (pilot B2: "Failed to load message"). Stop the JVM at the first heap
+# error, so that systemd starts a clean broker, and keep a heap dump and a GC
+# log for the analysis. The flags go in ACTIVEMQ_OPTS_MEMORY: bin/env sets its
+# own ACTIVEMQ_OPTS (logging and JAAS) only when ACTIVEMQ_OPTS is empty.
+jvm_opts="-Xms$heap -Xmx$heap -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError"
+jvm_opts="$jvm_opts -XX:HeapDumpPath=$install_dir/data -Xlog:gc*:file=$install_dir/data/gc.log:time,uptime:filecount=10,filesize=20m"
+sudo sed -i "1a ACTIVEMQ_OPTS_MEMORY=\"$jvm_opts\"" "$install_dir/bin/env"
+# The default log keeps only a few MB, so the start of a failure is lost.
+# Keep 20 files of 50 MB.
+log_conf="$install_dir/conf/log4j2.properties"
+if grep -q '^appender.logfile.policies.size.size' "$log_conf"; then
+    sudo sed -i 's/^appender.logfile.policies.size.size *=.*/appender.logfile.policies.size.size=50MB/' "$log_conf"
+    if grep -q '^appender.logfile.strategy.max' "$log_conf"; then
+        sudo sed -i 's/^appender.logfile.strategy.max *=.*/appender.logfile.strategy.max=20/' "$log_conf"
+    else
+        printf 'appender.logfile.strategy.type=DefaultRolloverStrategy\nappender.logfile.strategy.max=20\n' | sudo tee -a "$log_conf" >/dev/null
+    fi
+else
+    echo "WARNING: no size policy in $log_conf. The broker log keeps the default size." >&2
+fi
 # The web console (port 8161) gives the queue statistics through Jolokia. The
 # queue monitor on the bastion node reads them, so the console listens on all
 # addresses, and the broker user replaces the default admin/admin user.

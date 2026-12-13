@@ -3,7 +3,9 @@
 # Runs on the bastion node in the background during a test. It reads the
 # ActiveMQ web console (Jolokia) on port 8161.
 #
-# Output (CSV): epoch_seconds, queue_size, enqueue_count, dequeue_count, consumer_count
+# Output (CSV): epoch_seconds, queue_size, enqueue_count, dequeue_count, consumer_count,
+# heap_used_mb, heap_max_mb, broker_memory_pct, broker_store_pct. The last four show
+# how much of the broker heap and store a backlog uses.
 #
 # The broker counts from its start. The analysis uses the differences between
 # two rows, so the absolute values do not matter.
@@ -57,6 +59,8 @@ fi
 
 mbean="org.apache.activemq:type=Broker,brokerName=localhost,destinationType=Queue,destinationName=$queue"
 url="http://$host:$port/api/jolokia/read/$mbean/QueueSize,EnqueueCount,DequeueCount,ConsumerCount"
+heap_url="http://$host:$port/api/jolokia/read/java.lang:type=Memory/HeapMemoryUsage"
+broker_url="http://$host:$port/api/jolokia/read/org.apache.activemq:type=Broker,brokerName=localhost/MemoryPercentUsage,StorePercentUsage"
 
 # The credentials go to curl in a config file, not on the command line.
 curl_cfg="$(mktemp)"
@@ -64,7 +68,7 @@ chmod 600 "$curl_cfg"
 trap 'rm -f "$curl_cfg"' EXIT
 printf 'user = "%s:%s"\n' "$BROKER_USER" "$BROKER_PASSWORD" >"$curl_cfg"
 
-[ -s "$out" ] || echo "epoch_seconds,queue_size,enqueue_count,dequeue_count,consumer_count" >"$out"
+[ -s "$out" ] || echo "epoch_seconds,queue_size,enqueue_count,dequeue_count,consumer_count,heap_used_mb,heap_max_mb,broker_memory_pct,broker_store_pct" >"$out"
 while [ -d "$(dirname "$out")" ]; do
     now="$(date +%s)"
     # Jolokia refuses a request without an Origin header (strict CORS checking).
@@ -77,6 +81,24 @@ try:
 except Exception:
     print(",,,")
 ')"
-    echo "$now,$line" >>"$out"
+    heap="$(curl -s --max-time 5 -K "$curl_cfg" -H 'Origin: http://localhost' "$heap_url" \
+        | python3 -c '
+import json, sys
+try:
+    v = json.load(sys.stdin)["value"]
+    print("%d,%d" % (v["used"] // 1048576, v["max"] // 1048576))
+except Exception:
+    print(",")
+')"
+    broker="$(curl -s --max-time 5 -K "$curl_cfg" -H 'Origin: http://localhost' "$broker_url" \
+        | python3 -c '
+import json, sys
+try:
+    v = json.load(sys.stdin)["value"]
+    print("%d,%d" % (v["MemoryPercentUsage"], v["StorePercentUsage"]))
+except Exception:
+    print(",")
+')"
+    echo "$now,$line,$heap,$broker" >>"$out"
     sleep "$interval"
 done

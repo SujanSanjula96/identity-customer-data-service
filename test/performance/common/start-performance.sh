@@ -52,6 +52,7 @@ cds_instance_type="c6i.large"
 is_instance_type="c6i.xlarge"
 nginx_instance_type="c6i.xlarge"
 activemq_instance_type="c6i.large"
+activemq_heap="2g"
 bastion_instance_type="c6i.xlarge"
 cds_db_instance_type="db.m6i.xlarge"
 is_db_instance_type="db.m6i.large"
@@ -137,6 +138,9 @@ Options:
   -G <GB>        The root disk of each CDS node. The CDS log grows with the
                  requests. Default: $cds_node_disk.
   -H <heap>      IS heap. Default: $is_heap.
+  -Q <heap>      ActiveMQ broker heap. A large unification backlog needs a large
+                 heap: give about 60 % of the memory of the ActiveMQ node (-M).
+                 Default: $activemq_heap.
   -L <seconds>   The TTL of the CDS in-memory caches that a build reads from
                  cache.caches in deployment.yaml. Default: the TTL of each cache
                  in the build.
@@ -165,7 +169,7 @@ Options after -- go to perf-test-cds.sh on the bastion node, for example
 EOF
 }
 
-while getopts "g:i:k:n:x:b:c:A:a:q:W:K:o:s:C:I:N:M:B:E:F:S:G:H:L:O:zTDRPyph" opt; do
+while getopts "g:i:k:n:x:b:c:A:a:q:W:K:o:s:C:I:N:M:B:E:F:S:G:H:Q:L:O:zTDRPyph" opt; do
     case "$opt" in
         A) cds_pack="$OPTARG" ;;
         g) no_of_nodes="$OPTARG" ;;
@@ -191,6 +195,7 @@ while getopts "g:i:k:n:x:b:c:A:a:q:W:K:o:s:C:I:N:M:B:E:F:S:G:H:L:O:zTDRPyph" opt
         S) cds_db_storage="$OPTARG" ;;
         G) cds_node_disk="$OPTARG" ;;
         H) is_heap="$OPTARG" ;;
+        Q) activemq_heap="$OPTARG" ;;
         L) cache_ttl="$OPTARG" ;;
         O) deployment_file="$OPTARG" ;;
         z) deployment_size="smoke" ;;
@@ -518,7 +523,7 @@ echo "AWS profile:      ${AWS_PROFILE:-default}"
 echo "Size:             $deployment_size"
 echo "CDS nodes:        $no_of_nodes x $cds_instance_type, disk ${cds_node_disk} GB"
 echo "IS nodes:         $is_nodes x $is_instance_type"
-echo "Other nodes:      nginx $nginx_instance_type, ActiveMQ $activemq_instance_type, bastion $bastion_instance_type"
+echo "Other nodes:      nginx $nginx_instance_type, ActiveMQ $activemq_instance_type (heap $activemq_heap), bastion $bastion_instance_type"
 echo "Databases:        CDS $cds_db_instance_type (${cds_db_storage} GB), IS $is_db_instance_type"
 echo "CDS snapshot:     ${cds_db_snapshot_id:-none (empty database)}"
 echo "Scenarios:        $scenario_count, options: ${perf_args[*]:-defaults of perf-test-cds.sh}"
@@ -843,7 +848,7 @@ ssh_node bastion "cds-perf/setup/setup-bastion.sh -c $cds_db_host"
 log "Set up the ActiveMQ node"
 prepare_node "$activemq_ip"
 send_secrets "$activemq_ip" BROKER_USER BROKER_PASSWORD
-ssh_node "$activemq_ip" 'cds-perf/setup/setup-activemq.sh'
+ssh_node "$activemq_ip" "cds-perf/setup/setup-activemq.sh -m $activemq_heap"
 
 # With 2 IS nodes, setup-is.sh gets the IPs of all members (-k).
 cluster_opt=""
@@ -946,9 +951,9 @@ jq -n --arg nodes "$no_of_nodes" --arg isnodes "$is_nodes" --arg cds "$cds_insta
     --arg cdspack "$(if [ -n "$cds_pack" ]; then basename "$cds_pack"; fi)" \
     --arg cdspacksha "$(if [ -n "$cds_pack" ]; then shasum -a 256 "$cds_pack" | awk '{print $1}'; fi)" \
     --arg ispack "$(basename "$is_pack")" --arg ispacksrc "$is_pack_dir" \
-    --arg heap "$is_heap" --arg size "$deployment_size" --arg cachettl "$cache_ttl" \
+    --arg heap "$is_heap" --arg amqheap "$activemq_heap" --arg size "$deployment_size" --arg cachettl "$cache_ttl" \
     '{deployment_size:$size, cds_nodes:$nodes, is_nodes:$isnodes, cds_instance_type:$cds, is_instance_type:$is, is_heap:$heap,
-      nginx_instance_type:$nginx, activemq_instance_type:$amq, bastion_instance_type:$bastion,
+      nginx_instance_type:$nginx, activemq_instance_type:$amq, activemq_heap:$amqheap, bastion_instance_type:$bastion,
       cds_db_instance_type:$cdsdb, is_db_instance_type:$isdb, cds_db_snapshot:$snapshot,
       cds_version:$cdsversion, cds_commit:$cdscommit, cds_uncommitted_changes:$cdsmodified,
       cds_binary_sha256:$cdssha, cds_pack:$cdspack, cds_pack_sha256:$cdspacksha,

@@ -66,10 +66,10 @@ scenarios=(
   "t4_login_sync_rate|T4 Login Sync (fixed rate)|sync/Login_Sync_Rate.jmx|3 Login Sync;5 Time To Merge@mergeMs|rate:2|||50 100 200 300 500"
   "t7_backlog_r6|T7 Matching Backlog R6 (3 exact)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R6|incoming:20:20|drain"
   "t7_backlog_r7|T7 Matching Backlog R7 (3 exact, fuzzy address)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R7|incoming:20:20|drain"
-  "s1_search_exact_email|S1 Search by Email|search/Search_Exact_Email.jmx|1 Search Exact Email|users|restore;ruleset R5|incoming:100:0|10 50 100"
+  "s1_search_exact_email|S1 Search by Email|search/Search_Exact_Email.jmx|1 Search Exact Email|users|restore;ruleset R6|incoming:100:0|10 50 100"
   "s2_search_fuzzy_name|S2 Search by Similar Name|search/Search_Fuzzy_Name.jmx|1 Search Fuzzy Name|users|restore;ruleset R5|incoming:0:100|10 50 100"
-  "s3_search_contains_email|S3 Search by Part of Email|search/Search_Contains_Email.jmx|1 Search Contains Email|users|restore;ruleset R5|incoming:100:0|10 50 100"
-  "s4_list_by_last_name|S4 List by Last Name|search/List_By_Last_Name.jmx|1 List By Last Name|users|restore;ruleset R5|incoming:100:0|10 50 100"
+  "s3_search_contains_email|S3 Search by Part of Email|search/Search_Contains_Email.jmx|1 Search Contains Email|users|restore;ruleset R6|incoming:100:0|10 50 100"
+  "s4_list_by_last_name|S4 List by Last Name|search/List_By_Last_Name.jmx|1 List By Last Name|users|restore;ruleset R6|incoming:100:0|10 50 100"
 )
 
 # --------------------------------------------------------------------------- #
