@@ -26,6 +26,10 @@ Subcommands:
     pg-stats-is <file>     The same for the IS database server (IS_DB_HOST, IS_DB_USER,
                            IS_DB_PASS). The query text starts with [<database name>].
     restart-cds            Restart all CDS nodes and wait until they are ready.
+    disk [<tag>] [--header]
+                           One CSV line for each CDS node: the time, the tag, the node, the
+                           used and the free GB of the root disk, and the GB of the CDS log
+                           (/var/log/cds.log and its rotated files). --header prints the header.
     counts <start epoch> [<end epoch>]
                            The result of the profiles that were made in the window:
                            merged, in a review task, or no action. JSON.
@@ -452,6 +456,28 @@ def cmd_restart_cds():
     print(f"Restarted CDS on {' '.join(cds_nodes())}")
 
 
+DISK_COLUMNS = "time,tag,node,root_used_gb,root_free_gb,cds_log_gb"
+
+
+def cmd_disk(*args):
+    # A long run writes many GB of CDS log (an access log line for each request). The runner
+    # records the disk after each scenario, so that a full disk does not stop a run unseen.
+    if "--header" in args:
+        print(DISK_COLUMNS)
+        return
+    tag = args[0] if args else ""
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    for host in cds_nodes():
+        out = node_ssh(host, "df -B1 --output=used,avail / | tail -n 1; "
+                             "sudo du -cb /var/log/cds.log* 2>/dev/null | tail -n 1 | cut -f1")
+        values = out.stdout.split()
+        if out.returncode != 0 or len(values) < 3:
+            print(f"WARNING: no disk values from {host}: {out.stderr.strip()}", file=sys.stderr)
+            continue
+        used, free, log = (int(v) / 1e9 for v in values[:3])
+        print(f"{now},{tag},{host},{used:.2f},{free:.2f},{log:.2f}")
+
+
 def purge_queue():
     """Removes all jobs from the unification queue. Returns False if that is not possible."""
     if not cds_nodes():
@@ -640,12 +666,15 @@ def main(argv):
         "deactivate": (cmd_deactivate, 2), "purge-queue": (cmd_purge_queue, 0),
         "pg-stats": (cmd_pg_stats, 1),
         "pg-stats-is": (lambda path: cmd_pg_stats(path, "is"), 1),
+        "disk": (cmd_disk, None),
     }
     if cmd not in table:
         print(__doc__, file=sys.stderr)
         return 2
     fn, nargs = table[cmd]
-    if cmd == "counts" and len(args) in (1, 2):
+    if nargs is None:
+        fn(*args)
+    elif cmd == "counts" and len(args) in (1, 2):
         fn(*[int(a) for a in args])
     elif len(args) != nargs:
         print(__doc__, file=sys.stderr)

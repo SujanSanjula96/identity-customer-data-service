@@ -44,11 +44,40 @@ performance work (`cds-test-cases-plan.md`). `perf-test-cds.sh -l` lists the sce
 | `t7_unification_r1` to `_r5` | T7. Anonymous profiles with rule attributes at a fixed arrival rate: 20 % exact, 20 % fuzzy, 60 % no match. | rate | `1 Create Profile`, and the queue statistics |
 | `t7_unification_r4_not_decisive` | T7 with rule set R4 and `deterministic_match_decisive` off. | rate | as T7 |
 | `t8_rule_activation_reindex` | T8. Backfill of a new exact rule and a new fuzzy rule, a backfill during T1 load, and the index removal. | script | `t8-reindex.jsonl`, `t8-load.csv` |
+| `t6_profile_link_exact` | T6 with rule set R6 (exact rules only). | users | `3 Link Profile` |
+| `t7_unification_r6`, `_r7` | T7 with rule set R6 (email, phone, NIC) and R7 (R6 and a fuzzy address). | rate | as T7 |
+| `t1_anonymous_profile_creation_rate` | T1 at a fixed rate (open model). | rate (default `400 800 1200`) | `1 Create Profile` |
+| `t2_profile_update_rate` | T2 at a fixed rate. | rate (default `400 800 1200`) | `1 Update Profile` |
+| `t3_registration_sync_rate` | T3 at a fixed rate. | rate (default `400 800 1200`) | `1 Registration Sync` |
+| `t4_login_sync_rate` | T4 at a fixed rate of new sign-in flows. | rate (default `50 100 200 300 500`) | `3 Login Sync`, `5 Time To Merge` |
+| `t7_backlog_r6`, `_r7` | The matching backlog: the `drain` level only, with rule set R6 or R7. | rate (`drain`) | the drain time in `queue-summary.csv` |
+| `s1_search_exact_email` | S1. `GET /profiles?filter=traits.email eq <email>`. Each email belongs to a seed profile; a response without a profile is an error. | users (default `10 50 100`) | `1 Search Exact Email` |
+| `s2_search_fuzzy_name` | S2. `GET /profiles?fuzzyFilter=traits.first_name eq <typo> and traits.last_name eq <name>`. Rule set R5 (the fuzzy name rules). | users (default `10 50 100`) | `1 Search Fuzzy Name` |
+| `s3_search_contains_email` | S3. `GET /profiles?filter=traits.email co <local part>`. | users (default `10 50 100`) | `1 Search Contains Email` |
+| `s4_list_by_last_name` | S4. `GET /profiles?filter=traits.last_name eq <name>&page_size=20`. | users (default `10 50 100`) | `1 List By Last Name` |
+
+The scenarios after T8 are for the publication runs. See [PUBLICATION-RUNS.md](PUBLICATION-RUNS.md).
 
 **Load.** In the users mode, each level is a number of concurrent users (`-c`). In the
 rate mode, each level is an arrival rate in jobs for each second (`-t`, default
 `50 100 250 500 1000 drain`). The `drain` level sends 2000 jobs for each second for 30
 seconds. After each rate level, the runner waits until the unification queue is empty.
+
+A scenario line can set its own levels. `-L "<scenario>=<levels>"` sets the levels of one
+scenario for one run, for example `-L "t1_anonymous_profile_creation_rate=300 600 900"`.
+Give `-L` one time for each scenario. The order of use is `-L`, the levels of the scenario
+line, then `-c` or `-t`.
+
+In the rate mode, the runner starts enough threads for the rate: rate x the time of one
+job (`rate:<seconds>` in the scenario line, default 0.2 s). For example, a sign-in flow
+takes up to 2 s, so 500 flows for each second get 1,000 threads. If the jobs take longer,
+all threads are busy, and the measured throughput is less than the rate. Compare the
+throughput in `summary.csv` with the rate.
+
+**Same start state.** `-X scenario` restores the seed snapshot and restarts CDS before each
+scenario. `-X level` does this before each level. Then the scenario sets its rule set (or
+the base rule set of `-u`) again. This is the method of the IS performance tests, which
+restart IS before each test. A restore of 100,000 profiles takes about 20 seconds.
 
 **Rule sets.** All rule attributes are traits, so that the tests do not depend on the IS
 claims. `tools/cds-admin.py` makes them.
@@ -60,6 +89,8 @@ claims. `tools/cds-admin.py` makes them.
 | R3 | email | first name |
 | R4 | email, phone | first name, address |
 | R5 | email, phone, nic | first name, last name, address |
+| R6 | email, phone, nic | none |
+| R7 | email, phone, nic | address |
 
 **Seed and snapshot.** Before the tests, `run-performance-tests.sh` makes the seed
 profiles through `POST /profiles` (`-S`, default 100,000: 70 % permanent with rule values,
@@ -73,6 +104,10 @@ The loader does not use the index backfill of CDS. The backfill runs with the co
 the HTTP request (`unification_rules_handler.go`, `IndexNewAttribute(ctx, ...)`), and
 it stops with `ABORTED ... context canceled` when the response goes out. T8 measures this.
 
+If the CDS database already has the seed profiles (a stack from an RDS snapshot,
+`start-performance.sh -s`), the runner does not load them again. It makes only the IS
+users of the seed profiles and the dump. `seed.log` has the time of each seed step.
+
 **Results.** In addition to `summary.csv`:
 
 - `queue.csv`: the unification queue each 10 seconds (size, enqueue count, dequeue count,
@@ -82,6 +117,8 @@ it stops with `ABORTED ... context canceled` when the response goes out. T8 meas
   and the drain time.
 - `unification-counts.jsonl`: for each level, the new profiles that merged, that are in a
   review task, or that had no action.
+- `disk-usage.csv`: after each scenario, the used and free disk of each CDS node and the
+  size of the CDS log.
 
 **Groups.** Select scenarios with `-i` (a comma list of name parts). For example:
 
@@ -228,6 +265,12 @@ for `two-node-cluster` and `three-node-cluster`. With 2 IS nodes:
   worker on each CDS node reads the same queue.
 
 All patterns send the IS requests through nginx, so that all patterns have the same path.
+
+Each CDS node has a 60 GB root disk (`CDSNodeDiskGB`, `start-performance.sh -G`). CDS writes
+a log line for each request to `/var/log/cds.log`. In the RC1 runs, each 2-core node wrote
+about 1 GB for each hour of load, and a 4-core node writes more. A 20 GB disk is full after a long run on a 4-core node.
+The node rotates the log at 1 GB and compresses the old files (`cds-logrotate.timer`, each
+5 minutes). The log collection downloads all the files.
 
 All nodes and both databases are in one private subnet in one availability zone. The
 private nodes use a NAT gateway for the package downloads. SSH to the bastion node is open

@@ -7,9 +7,10 @@
 # All options after "--" go to common/jmeter/perf-test-cds.sh, for example
 # -c "50 100" -d 15 -w 5 -i t1_,t2_.
 #
-# Before the tests, the script makes the seed profiles for T5 to T8 (-S, one
-# time for each stack) and saves a snapshot of the CDS database. The scenarios
-# restore the snapshot. During the tests, tools/queue-monitor.sh records the
+# Before the tests, the script makes the seed profiles for T5 to T8 and S1 to S4
+# (-S, one time for each stack) and saves a snapshot of the CDS database. The
+# scenarios restore the snapshot. If the CDS database already has the seed (a
+# stack from an RDS snapshot), the script makes only the IS users and the dump. During the tests, tools/queue-monitor.sh records the
 # unification queue each 10 seconds (results/queue.csv).
 
 set -uo pipefail
@@ -68,19 +69,46 @@ trap 'kill "$monitor_pid" 2>/dev/null' EXIT
 # The sync scenarios use the CDS sync user.
 export CDS_SYNC_USER CDS_SYNC_PASS SEED_COUNT="$seed_count"
 export SNAPSHOT="$bundle_dir/seed-$seed_count.dump"
+# timed STEP... - runs one seed step and writes its time to the seed log. The pilot run
+# measures the seed time of each data size with these lines.
+timed() {
+    local start rc
+    start="$(date +%s)"
+    "$@"
+    rc=$?
+    echo "# step: $(basename "$1") ${2:-}: $(( $(date +%s) - start )) s, exit code $rc"
+    return "$rc"
+}
 if [ "$seed_count" -gt 0 ] && [ ! -s "$SNAPSHOT" ]; then
-    echo "# Seed: $seed_count profiles, then a snapshot of the CDS database"
-    {
-        python3 "$tools/cds-admin.py" schema &&
-            python3 "$tools/cds-admin.py" rules &&
-            python3 "$tools/data-gen.py" seed "$seed_count" "$bundle_dir/seed.csv" &&
-            python3 "$tools/cds-admin.py" is-users seed-user- 0 "$seed_count" &&
-            python3 "$tools/cds-admin.py" load-seed "$bundle_dir/seed.csv" &&
-            python3 "$tools/cds-admin.py" wait-queue &&
-            python3 "$tools/cds-admin.py" snapshot "$SNAPSHOT.tmp" &&
-            mv "$SNAPSHOT.tmp" "$SNAPSHOT"
-    } >"$results_dir/seed.log" 2>&1 || { echo "The seed failed. See $results_dir/seed.log" >&2; cat "$results_dir/seed.log" >&2; }
+    profiles_now="$(PGPASSWORD="$CDS_DB_PASS" psql -h "$CDS_DB_HOST" -U "$CDS_DB_USER" -d cds_db -tAc \
+        'SELECT count(*) FROM profiles' 2>/dev/null || echo 0)"
+    seed_start="$(date +%s)"
+    if [ "${profiles_now:-0}" -ge "$seed_count" ] 2>/dev/null; then
+        # The stack starts from an RDS snapshot with the seed (start-performance.sh -s). The
+        # CDS data is there, but the IS database is new: make the IS users of the seed
+        # profiles again (the link test reads them), then save the dump that the scenarios restore.
+        echo "# Seed: the CDS database has $profiles_now profiles (RDS snapshot). Make the IS users and the dump."
+        {
+            timed python3 "$tools/cds-admin.py" is-users seed-user- 0 "$seed_count" &&
+                timed python3 "$tools/cds-admin.py" snapshot "$SNAPSHOT.tmp" &&
+                mv "$SNAPSHOT.tmp" "$SNAPSHOT"
+        } >"$results_dir/seed.log" 2>&1 || { echo "The seed failed. See $results_dir/seed.log" >&2; cat "$results_dir/seed.log" >&2; }
+    else
+        echo "# Seed: $seed_count profiles, then a snapshot of the CDS database"
+        {
+            timed python3 "$tools/cds-admin.py" schema &&
+                timed python3 "$tools/cds-admin.py" rules &&
+                timed python3 "$tools/data-gen.py" seed "$seed_count" "$bundle_dir/seed.csv" &&
+                timed python3 "$tools/cds-admin.py" is-users seed-user- 0 "$seed_count" &&
+                timed python3 "$tools/cds-admin.py" load-seed "$bundle_dir/seed.csv" &&
+                timed python3 "$tools/cds-admin.py" wait-queue &&
+                timed python3 "$tools/cds-admin.py" snapshot "$SNAPSHOT.tmp" &&
+                mv "$SNAPSHOT.tmp" "$SNAPSHOT"
+        } >"$results_dir/seed.log" 2>&1 || { echo "The seed failed. See $results_dir/seed.log" >&2; cat "$results_dir/seed.log" >&2; }
+    fi
+    echo "# Seed total: $(( $(date +%s) - seed_start )) s" >>"$results_dir/seed.log"
     cat "$results_dir/seed.log"
+    cds_db_count >"$results_dir/db-after-seed.json"
 fi
 
 date -u +%Y-%m-%dT%H:%M:%SZ >"$results_dir/start-time.txt"

@@ -95,8 +95,43 @@ WantedBy=multi-user.target
 EOF
 sudo touch /var/log/cds.log
 sudo chown cds:cds /var/log/cds.log
+# CDS writes a log line for each request, so a long run writes many GB (in the RC1 runs,
+# about 1 GB for each 2-core node and hour of load). Rotate the log at 1 GB, keep
+# the old files compressed, and check the size each 5 minutes. copytruncate keeps the
+# file open for systemd (StandardOutput=append).
+sudo tee /etc/logrotate.d/cds >/dev/null <<'EOF2'
+/var/log/cds.log {
+    size 1G
+    rotate 100
+    copytruncate
+    compress
+    delaycompress
+    missingok
+    notifempty
+}
+EOF2
+sudo tee /etc/systemd/system/cds-logrotate.service >/dev/null <<'EOF2'
+[Unit]
+Description=Rotate the CDS log
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/logrotate /etc/logrotate.d/cds
+EOF2
+sudo tee /etc/systemd/system/cds-logrotate.timer >/dev/null <<'EOF2'
+[Unit]
+Description=Rotate the CDS log each 5 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF2
 sudo systemctl daemon-reload
 sudo systemctl enable cds >/dev/null 2>&1
+sudo systemctl enable --now cds-logrotate.timer >/dev/null 2>&1
 sudo systemctl start cds
 
 echo "==> Wait for CDS"

@@ -24,12 +24,24 @@ tools="$perf_dir/common/tools"
 #                  form <label>@<column> uses that result column as the time.
 #   mode           users: the levels are concurrent users (-c).
 #                  rate: the levels are arrival rates in jobs for each second (-t).
+#                  rate:<seconds>: the same, and one job takes up to <seconds> s, so the
+#                  runner starts rate x <seconds> threads. "rate" alone is rate:0.2.
 #                  script: run the command one time. No JMeter levels.
 #   prepare        cds-admin.py commands before the scenario, separated by ";".
 #                  "restore" restores the seed snapshot.
 #   data           "incoming:<exact %>:<fuzzy %>": a new data file for each level
 #                  (data-gen.py incoming). Empty: no data file.
+#   levels         optional. The levels of this scenario, in place of -c or -t.
+#                  -L sets other levels for one run.
 # To add a scenario, add a line.
+#
+# The publication scenarios (see PUBLICATION-RUNS.md):
+#   *_rate         T1 to T4 at fixed rates (open model). Give the rates of each
+#                  deployment with -L, because the capacity is not the same.
+#   t7_backlog_*   the matching backlog: a burst of jobs, then the time to an
+#                  empty queue (the "drain" level).
+#   s1_ to s4_     profile search. They restore the seed snapshot and use rule
+#                  set R5, because the fuzzy search needs the fuzzy name rules.
 # --------------------------------------------------------------------------- #
 scenarios=(
   "t1_anonymous_profile_creation|T1 Anonymous Profile Creation|profile/Anonymous_Visitor_Profile_Creation.jmx|1 Create Profile|users||"
@@ -48,6 +60,16 @@ scenarios=(
   "t7_unification_r7|T7 Unification R7 (3 exact, fuzzy address)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R7|incoming:20:20"
   "t7_unification_r4_not_decisive|T7 Unification R4, deterministic_match_decisive off|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R4;decisive false|incoming:20:20"
   "t8_rule_activation_reindex|T8 Rule Activation and Reindex|t8-reindex.sh||script|restore;ruleset R5|"
+  "t1_anonymous_profile_creation_rate|T1 Anonymous Profile Creation (fixed rate)|profile/Anonymous_Visitor_Profile_Creation_Rate.jmx|1 Create Profile|rate:0.25|||400 800 1200"
+  "t2_profile_update_rate|T2 Profile Update (fixed rate)|profile/Profile_Update_Rate.jmx|1 Update Profile|rate:0.25|||400 800 1200"
+  "t3_registration_sync_rate|T3 Registration Sync (fixed rate)|sync/Registration_Sync_Rate.jmx|1 Registration Sync|rate:0.25|||400 800 1200"
+  "t4_login_sync_rate|T4 Login Sync (fixed rate)|sync/Login_Sync_Rate.jmx|3 Login Sync;5 Time To Merge@mergeMs|rate:2|||50 100 200 300 500"
+  "t7_backlog_r6|T7 Matching Backlog R6 (3 exact)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R6|incoming:20:20|drain"
+  "t7_backlog_r7|T7 Matching Backlog R7 (3 exact, fuzzy address)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R7|incoming:20:20|drain"
+  "s1_search_exact_email|S1 Search by Email|search/Search_Exact_Email.jmx|1 Search Exact Email|users|restore;ruleset R5|incoming:100:0|10 50 100"
+  "s2_search_fuzzy_name|S2 Search by Similar Name|search/Search_Fuzzy_Name.jmx|1 Search Fuzzy Name|users|restore;ruleset R5|incoming:0:100|10 50 100"
+  "s3_search_contains_email|S3 Search by Part of Email|search/Search_Contains_Email.jmx|1 Search Contains Email|users|restore;ruleset R5|incoming:100:0|10 50 100"
+  "s4_list_by_last_name|S4 List by Last Name|search/List_By_Last_Name.jmx|1 List By Last Name|users|restore;ruleset R5|incoming:100:0|10 50 100"
 )
 
 # --------------------------------------------------------------------------- #
@@ -73,6 +95,8 @@ queue_wait_minutes=30
 base_ruleset=""
 drain_rate="${DRAIN_RATE:-2000}"
 drain_seconds="${DRAIN_SECONDS:-30}"
+level_overrides=()
+fresh_start=""
 
 usage() {
   cat <<EOF
@@ -102,6 +126,15 @@ Usage: $0 [options]
                  snapshot (R5).
   -q <minutes>   After each level, wait at most this time for an empty unification
                  queue. Default: $queue_wait_minutes.
+  -L <name>=<levels>
+                 The levels of one scenario (the full name), in quotes. Give -L one
+                 time for each scenario. For example:
+                 -L "t1_anonymous_profile_creation_rate=400 800 1200"
+                 Order of use: -L, then the levels of the scenario line, then -c or -t.
+  -X <scope>     Start each test from the same state: restore the seed snapshot
+                 (this also restarts CDS), then set the rule set of the scenario.
+                 scenario: before each scenario. level: before each level.
+                 Default: only the scenarios with "restore" restore the snapshot.
   -m <heap>      JMeter heap size. Default: $jmeter_heap.
   -R <dir>       Results directory. Default: $results_dir.
   -l             List the scenarios and exit.
@@ -125,7 +158,7 @@ list_scenarios() {
   done
 }
 
-while getopts "c:t:d:w:r:H:P:I:Q:o:s:i:e:n:q:u:m:R:lh" opt; do
+while getopts "c:t:d:w:r:H:P:I:Q:o:s:i:e:n:q:u:m:R:L:X:lh" opt; do
   case "$opt" in
     c) concurrent_users="$OPTARG" ;;
     t) arrival_rates="$OPTARG" ;;
@@ -145,11 +178,18 @@ while getopts "c:t:d:w:r:H:P:I:Q:o:s:i:e:n:q:u:m:R:lh" opt; do
     u) base_ruleset="$OPTARG" ;;
     m) jmeter_heap="$OPTARG" ;;
     R) results_dir="$OPTARG" ;;
+    L) level_overrides+=("$OPTARG") ;;
+    X) fresh_start="$OPTARG" ;;
     l) list_scenarios; exit 0 ;;
     h) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
 done
+
+case "$fresh_start" in
+  ""|scenario|level) ;;
+  *) echo "-X must be scenario or level." >&2; exit 2 ;;
+esac
 
 command -v jmeter >/dev/null 2>&1 || { echo "jmeter is not installed or not in PATH." >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "python3 is not installed or not in PATH." >&2; exit 1; }
@@ -221,6 +261,9 @@ printf 'scenario,level,%s\n' "$(python3 "$tools/pg-stats-diff.py" --header)" >"$
 is_db_file="$results_dir/is-db-by-level.csv"
 printf 'scenario,level,%s\n' "$(python3 "$tools/pg-stats-diff.py" --header)" >"$is_db_file"
 : >"$counts_file"
+# The disk of the CDS nodes after each scenario (the CDS log grows with the requests).
+disk_file="$results_dir/disk-usage.csv"
+python3 "$tools/cds-admin.py" disk --header >"$disk_file" 2>/dev/null || : >"$disk_file"
 
 export HEAP="-Xms${jmeter_heap} -Xmx${jmeter_heap}"
 
@@ -256,9 +299,38 @@ wait_for_queue() {
 # The active rule set. The seed snapshot has rule set R5, and a "restore" step goes back to it.
 active_ruleset=R5
 
+# run_prepare STEPS - runs the cds-admin.py steps (separated by ";"). Returns 1 if a step fails.
+run_prepare() {
+  local steps step
+  [ -n "$1" ] || return 0
+  IFS=';' read -r -a steps <<<"$1"
+  for step in "${steps[@]}"; do
+    if [ "$step" = "restore" ]; then
+      python3 "$tools/cds-admin.py" restore "${SNAPSHOT:?Set SNAPSHOT to the seed snapshot}" || return 1
+      active_ruleset=R5
+    else
+      # shellcheck disable=SC2086  # The step has a command and its arguments.
+      python3 "$tools/cds-admin.py" $step || return 1
+      if [[ "$step" == ruleset* ]]; then active_ruleset="${step#ruleset }"; fi
+    fi
+  done
+  # The rules cache of CDS keeps a value for 30 seconds. A restore restarts CDS, so a
+  # restore alone needs no wait.
+  [ "$1" = "restore" ] || sleep 35
+}
+
+# levels_of NAME DEFAULT - the levels of a scenario: -L, else DEFAULT.
+levels_of() {
+  local item
+  for item in ${level_overrides[@]+"${level_overrides[@]}"}; do
+    if [ "${item%%=*}" = "$1" ]; then printf '%s' "${item#*=}"; return; fi
+  done
+  printf '%s' "$2"
+}
+
 failed=0
 for entry in "${scenarios[@]}"; do
-  IFS='|' read -r name display jmx labels mode prepare data <<<"$entry"
+  IFS='|' read -r name display jmx labels mode prepare data scenario_levels <<<"$entry"
 
   if [ -n "$include_scenarios" ] && ! matches "$include_scenarios" "$name"; then continue; fi
   if [ -n "$exclude_scenarios" ] && matches "$exclude_scenarios" "$name"; then continue; fi
@@ -266,24 +338,18 @@ for entry in "${scenarios[@]}"; do
   echo "## $display"
   # Each scenario starts with an empty unification queue (see cmd_purge_queue).
   python3 "$tools/cds-admin.py" purge-queue || true
-  # -u: a scenario that sets no rule set runs with the base rule set.
-  if [ -n "${base_ruleset:-}" ] && [[ "$prepare" != *ruleset* ]] && [ "$active_ruleset" != "$base_ruleset" ]; then
+  # -X: each test starts from the seed snapshot (rule set R5).
+  if [ -n "$fresh_start" ] && [[ "$prepare" != restore* ]]; then
+    prepare="restore${prepare:+;$prepare}"
+  fi
+  # -u: a scenario that sets no rule set runs with the base rule set. After a restore,
+  # the rule set is R5 again, so the scenario sets the base rule set again.
+  if [ -n "${base_ruleset:-}" ] && [[ "$prepare" != *ruleset* ]] &&
+    { [ "$active_ruleset" != "$base_ruleset" ] || [[ "$prepare" == restore* ]]; }; then
     prepare="${prepare:+$prepare;}ruleset $base_ruleset"
   fi
-  if [ -n "$prepare" ]; then
-    IFS=';' read -r -a steps <<<"$prepare"
-    for step in "${steps[@]}"; do
-      # shellcheck disable=SC2086  # The step has a command and its arguments.
-      if [ "$step" = "restore" ]; then
-        python3 "$tools/cds-admin.py" restore "${SNAPSHOT:?Set SNAPSHOT to the seed snapshot}" || { failed=1; continue 2; }
-        active_ruleset=R5
-      else
-        python3 "$tools/cds-admin.py" $step || { failed=1; continue 2; }
-        if [[ "$step" == ruleset* ]]; then active_ruleset="${step#ruleset }"; fi
-      fi
-    done
-    # The rules cache of CDS keeps a value for 30 seconds.
-    sleep 35
+  if [ "$fresh_start" != "level" ] || [ "$mode" = "script" ]; then
+    run_prepare "$prepare" || { failed=1; continue; }
   fi
 
   if [ "$mode" = "script" ]; then
@@ -298,24 +364,32 @@ for entry in "${scenarios[@]}"; do
     continue
   fi
 
-  if [ "$mode" = "rate" ]; then levels="$arrival_rates"; else levels="$concurrent_users"; fi
+  if [[ "$mode" == rate* ]]; then levels="$arrival_rates"; else levels="$concurrent_users"; fi
+  levels="$(levels_of "$name" "${scenario_levels:-$levels}")"
+  # rate:<seconds>: the time of one job, for the thread count. The default is 0.2 s.
+  job_seconds=0.2
+  [[ "$mode" == rate:* ]] && job_seconds="${mode#rate:}"
   level_index=0
   for level in $levels; do
     level_index=$((level_index + 1))
+    if [ "$fresh_start" = "level" ]; then
+      run_prepare "$prepare" || { failed=1; continue; }
+    fi
     run_dir="$results_dir/$name/$level"
     rm -rf "$run_dir"
     mkdir -p "$run_dir"
     time_s="$duration_seconds" warm_s="$warmup_seconds" ramp_s="$ramp_up_seconds"
     load_args=()
-    if [ "$mode" = "rate" ]; then
+    if [[ "$mode" == rate* ]]; then
       rate="$level"
       if [ "$level" = "drain" ]; then
         rate="$drain_rate" time_s="$drain_seconds" warm_s=0 ramp_s=1
       fi
-      # Enough threads for the rate when a request takes up to 200 ms.
-      threads=$(( rate / 5 ))
+      # Enough threads for the rate when a job takes up to job_seconds. If the jobs take
+      # longer, the threads are all busy, and the measured throughput is less than the rate.
+      threads="$(awk -v r="$rate" -v j="$job_seconds" 'BEGIN { printf "%d", r * j + 0.5 }')"
       [ "$threads" -ge 20 ] || threads=20
-      [ "$threads" -le 1000 ] || threads=1000
+      [ "$threads" -le 2000 ] || threads=2000
       load_args=(-Jrate="$rate" -Jconcurrency="$threads")
       echo "# $display: $level jobs/s, $time_s s (warm-up $warm_s s)"
     else
@@ -418,6 +492,7 @@ for entry in "${scenarios[@]}"; do
     [ -z "$data_file" ] || rm -f "$data_file"
     data_file=""
   done
+  python3 "$tools/cds-admin.py" disk "$name" >>"$disk_file" 2>/dev/null || true
 done
 
 echo

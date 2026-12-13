@@ -24,6 +24,7 @@ Metadata:
         Parameters:
           - CDSNodeCount
           - CDSInstanceType
+          - CDSNodeDiskGB
           - NginxInstanceType
           - ActiveMQInstanceType
       - Label:
@@ -135,6 +136,15 @@ Parameters:
     NoEcho: true
     MinLength: 16
     AllowedPattern: '^[a-zA-Z0-9]+$'
+  CDSNodeDiskGB:
+    Description: >-
+      The gp3 root disk of each CDS node in GB. The CDS log grows with the requests
+      (in the RC1 runs, about 1 GB for each 2-core node and hour of load), and the
+      node rotates and compresses it. Use 60 or more for a run of more than 4 hours.
+    Type: Number
+    Default: 60
+    MinValue: 20
+    MaxValue: 500
   CDSDBInstanceType:
     Description: The instance class of the CDS RDS instance.
     Type: String
@@ -641,7 +651,7 @@ Resources:
       PropagateTagsToVolumeOnCreation: true
       BlockDeviceMappings:
         - DeviceName: /dev/sda1
-          Ebs: {VolumeSize: 20, VolumeType: gp3, DeleteOnTermination: true}
+          Ebs: {VolumeSize: !If [IsSmoke, 20, !Ref CDSNodeDiskGB], VolumeType: gp3, DeleteOnTermination: true}
       Tags:
         - {Key: Name, Value: !Sub '${AWS::StackName}-cds-1'}
         - {Key: Role, Value: cds}
@@ -669,7 +679,7 @@ Resources:
       PropagateTagsToVolumeOnCreation: true
       BlockDeviceMappings:
         - DeviceName: /dev/sda1
-          Ebs: {VolumeSize: 20, VolumeType: gp3, DeleteOnTermination: true}
+          Ebs: {VolumeSize: !If [IsSmoke, 20, !Ref CDSNodeDiskGB], VolumeType: gp3, DeleteOnTermination: true}
       Tags:
         - {Key: Name, Value: !Sub '${AWS::StackName}-cds-2'}
         - {Key: Role, Value: cds}
@@ -697,7 +707,7 @@ Resources:
       PropagateTagsToVolumeOnCreation: true
       BlockDeviceMappings:
         - DeviceName: /dev/sda1
-          Ebs: {VolumeSize: 20, VolumeType: gp3, DeleteOnTermination: true}
+          Ebs: {VolumeSize: !If [IsSmoke, 20, !Ref CDSNodeDiskGB], VolumeType: gp3, DeleteOnTermination: true}
       Tags:
         - {Key: Name, Value: !Sub '${AWS::StackName}-cds-3'}
         - {Key: Role, Value: cds}

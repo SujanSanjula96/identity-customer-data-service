@@ -56,6 +56,7 @@ bastion_instance_type="c6i.xlarge"
 cds_db_instance_type="db.m6i.xlarge"
 is_db_instance_type="db.m6i.large"
 cds_db_storage=100
+cds_node_disk=60
 is_db_storage=50
 deployment_size="performance"
 seed_count=100000
@@ -110,7 +111,7 @@ Required:
 Manual mode (a stack that you created in the AWS console):
   -O <file>      The outputs of the stack and the two database passwords, in
                  the form of common/deployment/manual-deployment.env.example.
-                 The script makes no AWS call, and -a, -q, -K, -s, -C to -S,
+                 The script makes no AWS call, and -a, -q, -K, -s, -C to -S, -G,
                  -P, -y, and -p do not apply. Delete the stack in the console.
 
 Options:
@@ -133,6 +134,8 @@ Options:
   -E <type>      CDS RDS instance class. Default: $cds_db_instance_type.
   -F <type>      IS RDS instance class. Default: $is_db_instance_type.
   -S <GB>        CDS RDS storage. Default: $cds_db_storage.
+  -G <GB>        The root disk of each CDS node. The CDS log grows with the
+                 requests. Default: $cds_node_disk.
   -H <heap>      IS heap. Default: $is_heap.
   -L <seconds>   The TTL of the CDS in-memory caches that a build reads from
                  cache.caches in deployment.yaml. Default: the TTL of each cache
@@ -162,7 +165,7 @@ Options after -- go to perf-test-cds.sh on the bastion node, for example
 EOF
 }
 
-while getopts "g:i:k:n:x:b:c:A:a:q:W:K:o:s:C:I:N:M:B:E:F:S:H:L:O:zTDRPyph" opt; do
+while getopts "g:i:k:n:x:b:c:A:a:q:W:K:o:s:C:I:N:M:B:E:F:S:G:H:L:O:zTDRPyph" opt; do
     case "$opt" in
         A) cds_pack="$OPTARG" ;;
         g) no_of_nodes="$OPTARG" ;;
@@ -186,6 +189,7 @@ while getopts "g:i:k:n:x:b:c:A:a:q:W:K:o:s:C:I:N:M:B:E:F:S:H:L:O:zTDRPyph" opt; 
         E) cds_db_instance_type="$OPTARG" ;;
         F) is_db_instance_type="$OPTARG" ;;
         S) cds_db_storage="$OPTARG" ;;
+        G) cds_node_disk="$OPTARG" ;;
         H) is_heap="$OPTARG" ;;
         L) cache_ttl="$OPTARG" ;;
         O) deployment_file="$OPTARG" ;;
@@ -433,6 +437,7 @@ case "$deployment_size" in
         is_db_instance_type="db.t4g.small"
         cds_db_storage=20
         is_db_storage=20
+        cds_node_disk=20
         [ ${#perf_args[@]} -gt 0 ] || perf_args=(-c "5 20" -t "5 20 drain" -d 2 -w 0.5)
         seed_count=2000
         ;;
@@ -502,7 +507,7 @@ estimate() {
     total="$(awk -v a="$total" -v b="$(hourly_price "$cds_instance_type")" -v n="$no_of_nodes" \
         -v c="$(hourly_price "$is_instance_type")" -v m="$is_nodes" 'BEGIN { printf "%.3f", a + n * b + m * c }')"
     # Storage: EBS gp3 0.08 and RDS gp3 0.115 USD for each GB-month (730 hours).
-    awk -v a="$total" -v ebs=$((50 + 20 + 30 + 30 * is_nodes + 20 * no_of_nodes)) -v rds=$((cds_db_storage + is_db_storage)) \
+    awk -v a="$total" -v ebs=$((50 + 20 + 30 + 30 * is_nodes + cds_node_disk * no_of_nodes)) -v rds=$((cds_db_storage + is_db_storage)) \
         'BEGIN { printf "%.2f", a + (ebs * 0.08 + rds * 0.115) / 730 }'
 }
 hourly="$(estimate)"
@@ -511,7 +516,7 @@ echo "Stack:            $stack_name"
 echo "AWS region:       $(aws configure get region 2>/dev/null || echo "${AWS_REGION:-not set}")"
 echo "AWS profile:      ${AWS_PROFILE:-default}"
 echo "Size:             $deployment_size"
-echo "CDS nodes:        $no_of_nodes x $cds_instance_type"
+echo "CDS nodes:        $no_of_nodes x $cds_instance_type, disk ${cds_node_disk} GB"
 echo "IS nodes:         $is_nodes x $is_instance_type"
 echo "Other nodes:      nginx $nginx_instance_type, ActiveMQ $activemq_instance_type, bastion $bastion_instance_type"
 echo "Databases:        CDS $cds_db_instance_type (${cds_db_storage} GB), IS $is_db_instance_type"
@@ -541,6 +546,7 @@ if [ "$deployment_size" = "performance" ]; then
         "ParameterKey=BastionInstanceType,ParameterValue=$bastion_instance_type"
         "ParameterKey=CDSDBInstanceType,ParameterValue=$cds_db_instance_type"
         "ParameterKey=CDSDBStorageGB,ParameterValue=$cds_db_storage"
+        "ParameterKey=CDSNodeDiskGB,ParameterValue=$cds_node_disk"
         "ParameterKey=ISDBInstanceType,ParameterValue=$is_db_instance_type"
     )
 fi
@@ -685,7 +691,7 @@ download_results() {
         | sed -n "/^Name /,\$p" | sudo tee /var/log/activemq-dstat.txt >/dev/null' || true
     for host in "${is_ips[@]}" "$activemq_ip" "$nginx_ip" "${cds_ips[@]}"; do
         # shellcheck disable=SC2016  # The node expands these values.
-        ssh_node "$host" 'sudo tar -czf /tmp/node-logs.tgz -C / var/log/sysstat $(test -f /var/log/cds.log && echo var/log/cds.log) \
+        ssh_node "$host" 'sudo tar -czf /tmp/node-logs.tgz -C / var/log/sysstat $(ls /var/log/cds.log* 2>/dev/null | sed "s|^/||") \
             $(test -f /var/log/activemq-dstat.txt && echo var/log/activemq-dstat.txt) \
             $(test -d /opt/activemq/data && echo opt/activemq/data/activemq.log opt/activemq/data/audit.log) \
             $(test -d ~/wso2is/repository/logs && echo "${HOME#/}/wso2is/repository/logs") 2>/dev/null; sudo chmod 644 /tmp/node-logs.tgz' || true
