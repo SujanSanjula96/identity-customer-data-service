@@ -101,6 +101,7 @@ sudo chown cds:cds /var/log/cds.log
 # file open for systemd (StandardOutput=append).
 sudo tee /etc/logrotate.d/cds >/dev/null <<'EOF2'
 /var/log/cds.log {
+    su root syslog
     size 1G
     rotate 100
     copytruncate
