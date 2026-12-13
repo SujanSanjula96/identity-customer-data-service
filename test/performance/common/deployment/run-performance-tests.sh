@@ -78,7 +78,7 @@ timed() {
     start="$(date +%s)"
     "$@"
     rc=$?
-    echo "# step: $(basename "$1") ${2:-}: $(( $(date +%s) - start )) s, exit code $rc"
+    echo "# step: $(basename "${2:-$1}") ${3:-}: $(( $(date +%s) - start )) s, exit code $rc"
     return "$rc"
 }
 if [ "$seed_count" -gt 0 ] && [ ! -s "$SNAPSHOT" ]; then
