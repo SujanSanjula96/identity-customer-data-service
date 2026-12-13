@@ -194,7 +194,9 @@ As Two Node 2 Core in the table above, with these differences:
 
 Before the setup, copy the `secrets.env` of pilot B into the run directory. CDS needs its
 `SERVICE_CREDENTIALS_ENCRYPTION_KEY`, and the database passwords in the file must match the
-stack.
+stack. Give `-s cds-1-0-0-seed-100k` to the start script: then it runs
+`cds-admin.py forget-apps` before the enable step. The snapshot has the system application
+IDs of the pilot B IS, and without this step IS cannot enable CDS (CDS-16002).
 
 ### Run C
 

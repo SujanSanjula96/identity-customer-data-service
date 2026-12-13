@@ -26,6 +26,10 @@ Subcommands:
     pg-stats-is <file>     The same for the IS database server (IS_DB_HOST, IS_DB_USER,
                            IS_DB_PASS). The query text starts with [<database name>].
     restart-cds            Restart all CDS nodes and wait until they are ready.
+    forget-apps            Clear the system applications and the application rows of the
+                           CDS database, then restart CDS. A database from a snapshot has the
+                           application IDs of the IS of the snapshot stack, and the enable step
+                           of a new IS then fails (CDS-16002). The enable step stores them again.
     disk [<tag>] [--header]
                            One CSV line for each CDS node: the time, the tag, the node, the
                            used and the free GB of the root disk, and the GB of the CDS log
@@ -445,6 +449,14 @@ def wait_ready(timeout=180):
             time.sleep(2)
 
 
+def cmd_forget_apps():
+    rows = psql("SELECT count(*) FROM applications")
+    psql("UPDATE cds_config SET value = '[]' WHERE config = 'system_applications'")
+    psql("DELETE FROM applications")
+    print(f"Cleared the system applications ({rows.strip()} application rows).", flush=True)
+    cmd_restart_cds()
+
+
 def cmd_restart_cds():
     if not cds_nodes():
         print("No CDS nodes to restart (CDS_NODES is empty).")
@@ -662,6 +674,7 @@ def main(argv):
         "load-seed": (cmd_load_seed, 1),
         "wait-queue": (cmd_wait_queue, 0), "snapshot": (cmd_snapshot, 1),
         "restore": (cmd_restore, 1), "restart-cds": (cmd_restart_cds, 0),
+        "forget-apps": (cmd_forget_apps, 0),
         "counts": (cmd_counts, 1), "reindex": (cmd_reindex, 4),
         "deactivate": (cmd_deactivate, 2), "purge-queue": (cmd_purge_queue, 0),
         "pg-stats": (cmd_pg_stats, 1),

@@ -939,6 +939,11 @@ log "Set up the nginx node for CDS"
 ssh_node "$nginx_ip" "cds-perf/setup/setup-nginx.sh -s cds -n $no_of_nodes"
 
 log "Enable CDS for the organization"
+# A CDS database from a snapshot has the application IDs of another IS. The
+# enable step stores the IDs of this IS.
+if [ -n "$cds_db_snapshot_id" ]; then
+    ssh_node bastion 'python3 cds-perf/perf/common/tools/cds-admin.py forget-apps'
+fi
 ssh_node bastion 'cds-perf/setup/provision-is.sh enable'
 
 jq -n --arg nodes "$no_of_nodes" --arg isnodes "$is_nodes" --arg cds "$cds_instance_type" --arg is "$is_instance_type" \
