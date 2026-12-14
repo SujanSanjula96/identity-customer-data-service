@@ -415,10 +415,13 @@ for entry in "${scenarios[@]}"; do
     fi
     # The link test links each profile to a new user, and CDS reads that user from IS.
     # Each level gets its own users. At 10 users a level makes about 20 links for each
-    # user and second, so the pool has 25 for each user and second.
+    # user and second, so the pool has 25 for each user and second. At more users the
+    # IS lookup limits the rate (about 500 links/s on Two Node), so the pool stops at
+    # 1,000 links/s. A larger pool only adds setup time and fills the IS user tables.
     if [[ "$jmx" == */Profile_Link.jmx ]]; then
       link_prefix="link-L$level-"
-      python3 "$tools/cds-admin.py" is-users "$link_prefix" 1 $(( level * time_s * 25 + 10000 )) \
+      link_rate=$(( level * 25 < 1000 ? level * 25 : 1000 ))
+      python3 "$tools/cds-admin.py" is-users "$link_prefix" 1 $(( link_rate * time_s + 10000 )) \
         || { failed=1; continue; }
       data_args+=(-JlinkPrefix="$link_prefix")
     fi
