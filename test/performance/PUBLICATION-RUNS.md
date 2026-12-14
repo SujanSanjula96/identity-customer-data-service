@@ -7,8 +7,8 @@ parts:
    internal only. Do not publish them.
 2. Two informational runs (C and D) for the risks that the pilot found. Their numbers are
    also internal only.
-3. One informational run (E) with a larger database, because runs C and D found the
-   database limit. Its numbers are also internal only.
+3. One informational run (E, two stacks) with a larger database, because runs C and D
+   found the database limit. Its numbers are also internal only.
 4. The final runs: the published numbers come only from these runs.
 
 The README gives the options of the scripts. Each AWS run needs the approval of the owner
@@ -251,19 +251,28 @@ the run.
 Runs C and D showed that the CDS database (db.m6i.2xlarge) is the limit of the larger
 deployments: at the T1 peaks of Two Node 4 Core and Three Node 2 Core its CPU was 94 to
 98 %, and the CDS nodes were at 68 to 77 %. Run E repeats the peak tests on a database with
-2 times the CPU, first with three CDS nodes and then with two, on the same stack.
+2 times the CPU, on two stacks at the same time.
 
-| Part | Deployment | Questions | Time |
-|------|------------|-----------|------|
-| E1 | Three Node 2 Core, db.m6i.4xlarge | Does Three Node 2 Core scale when the database has free CPU? Which component is the next limit? Does the sign-in limit change? | about 3 h |
-| E2 | Two Node 2 Core, db.m6i.4xlarge (node 3 stopped) | Was the Two Node 2 Core peak (1,630/s on db.m6i.2xlarge) limited by the database? This gives the factor of three nodes on the same database. | about 1.5 h |
+| Stack | Deployment | Questions | Time |
+|-------|------------|-----------|------|
+| E3 | Three Node 2 Core, db.m6i.4xlarge | Does Three Node 2 Core scale when the database has free CPU? Which component is the next limit? Does the sign-in limit change? | about 3 h |
+| E2 | Two Node 2 Core, db.m6i.4xlarge | Was the Two Node 2 Core peak (1,630/s on db.m6i.2xlarge) limited by the database? With E3, this gives the factor of three nodes on the same database class. | about 3 h |
+
+Two stacks can differ by about 10 % (S1 and S4 on stacks B and C). Read the factor of three
+nodes together with the CPU of the CDS nodes and of the database.
 
 ### Stack parameters (E)
 
-As run D, with one difference: `CDSDBInstanceType` is **`db.m6i.4xlarge`**. The template
-allows this class from this change.
+As run D, with these differences:
 
-### Run E1
+| Parameter | E3 | E2 |
+|-----------|----|----|
+| `CDSNodeCount` | 3 | **2** |
+| `CDSDBInstanceType` | **`db.m6i.4xlarge`** | **`db.m6i.4xlarge`** |
+
+### Commands
+
+Both stacks run the same tests:
 
 ```
 three-node-cluster/start-performance.sh -D ... -M c6i.xlarge -Q 5g -E db.m6i.4xlarge -s cds-1-0-0-seed-100k -- \
@@ -272,34 +281,16 @@ three-node-cluster/start-performance.sh -D ... -M c6i.xlarge -Q 5g -E db.m6i.4xl
   -L "s1_search_exact_email=50 100" -L "s4_list_by_last_name=50 100" -L "t4_login_sync_rate=150 250"
 ```
 
-The `-e _rate` filter is not used here, so the `-i` list names the scenarios.
+For E2, use `two-node-cluster/start-performance.sh`. The `-e _rate` filter is not used, so
+the `-i` list names the scenarios.
 
-### Run E2 (manual change of the stack)
-
-After E1 is collected:
-
-1. Stop CDS on node 3: `sudo systemctl stop cds` on `cds3`.
-2. Set the CDS upstream of nginx to two nodes: `cds-perf/setup/setup-nginx.sh -s cds -n 2`
-   on the nginx node.
-3. Remove `cds3` from the node list of the bastion node: in `/etc/hosts`, change the comment
-   `# cds-perf` of the `cds3` line to `# cds-perf-off`. Then `cds-admin.py` restarts and
-   reads two nodes only.
-4. In `test-metadata.json`, set the CDS node count to 2.
-5. Start on the bastion node:
-
-```
--d 5 -w 1 -u R6 -X level -q 10 -c "50 100 200" \
-  -i t1_anonymous_profile_creation,t2_profile_update,t3_registration_sync,s1_,s4_ \
-  -L "t3_registration_sync=100" -L "s1_search_exact_email=50" -L "s4_list_by_last_name=50"
-```
-
-Record the CloudWatch metrics of the CDS database (read only) for both parts:
-`CPUUtilization` and `DBLoad`, 1-minute period. Performance Insights shows the SQL that
-uses the most database time.
+Record the CloudWatch metrics of both CDS databases (read only): `CPUUtilization` and
+`DBLoad`, 1-minute period. Performance Insights shows the SQL that uses the most database
+time.
 
 ### Decisions from E
 
-P3 is the T1 peak of E1, and P2 is the T1 peak of E2.
+P3 is the T1 peak of E3, and P2 is the T1 peak of E2.
 
 | Result | Decision |
 |--------|----------|
