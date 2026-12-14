@@ -300,6 +300,12 @@ P3 is the T1 peak of E3, and P2 is the T1 peak of E2.
 | P2 is more than 1.1 times 1,630/s | The Two Node 2 Core headline on db.m6i.2xlarge was limited by the database. Use db.m6i.4xlarge for all final deployments, so that all deployments have the same database. |
 | P2 is 1.1 times 1,630/s or less | Single and Two Node 2 Core keep db.m6i.2xlarge. State the database class with each deployment. |
 
+Result of run E: P3 is 2,637/s and P2 is 1,704/s (1.55 times). At P3 the database CPU is 56
+to 60 %, and the CDS nodes are at 91 to 100 %. P2 is 1.05 times 1,630/s. Thus Three Node 2
+Core stays, on db.m6i.4xlarge, with the fixed rates 660, 1,320, and 1,980/s. Single and Two
+Node 2 Core keep db.m6i.2xlarge. S4 uses 88 to 95 % of the database CPU on db.m6i.4xlarge,
+so S4 is limited by the database in all deployments. State this with the S4 results.
+
 ## Part 2: final runs
 
 Each level runs 15 minutes with 5 minutes of warm-up (`-d 15 -w 5`), as in the IS
@@ -359,8 +365,8 @@ The times include about 1 minute for each level for the restore and the queue dr
 With two stacks at the same time:
 
 - Stack 1: Two Node 2 Core, pass 1, then passes 2 and 3, then 1 million. About 29 hours.
-- Stack 2: Single Node 2 Core, pass 1, then Two Node 4 Core, pass 1 (a new stack). About
-  30 hours.
+- Stack 2: Single Node 2 Core, pass 1, then Three Node 2 Core with db.m6i.4xlarge, pass 1
+  (a new stack). About 28 hours.
 
 Thus the final runs take about 1.5 days, and one more day stays in reserve for a run
 that fails.
