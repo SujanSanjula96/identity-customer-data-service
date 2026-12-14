@@ -463,7 +463,8 @@ directory holds the secrets of the run, so the script makes it with mode 700.
 - The RDS instances have Performance Insights (7 days, no extra cost).
 - If the CPU of IS goes above 70 %, IS is the limit, not CDS. Use `-I c6i.2xlarge` and run
   the test again.
-- If the CPU of the CDS database goes above 70 %, use `-E db.m6i.2xlarge`.
+- If the CPU of the CDS database goes above 70 %, use a larger class with `-E` (`db.m6i.2xlarge`
+  or `db.m6i.4xlarge`).
 
 ## Add a scenario
 

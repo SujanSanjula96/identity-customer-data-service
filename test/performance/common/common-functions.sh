@@ -129,6 +129,7 @@ hourly_price() {
         db.m6i.large) echo 0.171 ;;
         db.m6i.xlarge) echo 0.342 ;;
         db.m6i.2xlarge) echo 0.684 ;;
+        db.m6i.4xlarge) echo 1.368 ;;
         nat) echo 0.045 ;;
         ipv4) echo 0.005 ;;
         *) echo 0 ;;

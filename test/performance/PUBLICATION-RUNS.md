@@ -1,13 +1,15 @@
 # CDS 1.0.0 publication runs
 
-This file gives the runs for the public performance results of CDS 1.0.0. There are three
+This file gives the runs for the public performance results of CDS 1.0.0. There are four
 parts:
 
 1. A pilot: one day with two stacks. The pilot settles the open questions. Its numbers are
    internal only. Do not publish them.
 2. Two informational runs (C and D) for the risks that the pilot found. Their numbers are
    also internal only.
-3. The final runs: the published numbers come only from these runs.
+3. One informational run (E) with a larger database, because runs C and D found the
+   database limit. Its numbers are also internal only.
+4. The final runs: the published numbers come only from these runs.
 
 The README gives the options of the scripts. Each AWS run needs the approval of the owner
 of the AWS account.
@@ -243,6 +245,68 @@ the run.
 | S1 and S4 with R6 differ by less than 5 % from R5 | Publish them with R6. |
 | Three Node 2 Core: the T1 peak is 1.3 times or more the Two Node 2 Core peak | Keep it in the matrix. Its fixed rates are 25, 50, and 75 % of its run D peak. |
 | Three Node 2 Core: less than 1.3 times | Name the limit (database or other). Ask the reviewers if the deployment stays in the matrix, before its final run. |
+
+## Part 1c: informational run E
+
+Runs C and D showed that the CDS database (db.m6i.2xlarge) is the limit of the larger
+deployments: at the T1 peaks of Two Node 4 Core and Three Node 2 Core its CPU was 94 to
+98 %, and the CDS nodes were at 68 to 77 %. Run E repeats the peak tests on a database with
+2 times the CPU, first with three CDS nodes and then with two, on the same stack.
+
+| Part | Deployment | Questions | Time |
+|------|------------|-----------|------|
+| E1 | Three Node 2 Core, db.m6i.4xlarge | Does Three Node 2 Core scale when the database has free CPU? Which component is the next limit? Does the sign-in limit change? | about 3 h |
+| E2 | Two Node 2 Core, db.m6i.4xlarge (node 3 stopped) | Was the Two Node 2 Core peak (1,630/s on db.m6i.2xlarge) limited by the database? This gives the factor of three nodes on the same database. | about 1.5 h |
+
+### Stack parameters (E)
+
+As run D, with one difference: `CDSDBInstanceType` is **`db.m6i.4xlarge`**. The template
+allows this class from this change.
+
+### Run E1
+
+```
+three-node-cluster/start-performance.sh -D ... -M c6i.xlarge -Q 5g -E db.m6i.4xlarge -s cds-1-0-0-seed-100k -- \
+  -d 5 -w 1 -u R6 -X level -q 10 -c "50 100 200 300" \
+  -i t1_anonymous_profile_creation,t2_profile_update,t3_registration_sync,s1_,s4_,t4_login_sync_rate \
+  -L "s1_search_exact_email=50 100" -L "s4_list_by_last_name=50 100" -L "t4_login_sync_rate=150 250"
+```
+
+The `-e _rate` filter is not used here, so the `-i` list names the scenarios.
+
+### Run E2 (manual change of the stack)
+
+After E1 is collected:
+
+1. Stop CDS on node 3: `sudo systemctl stop cds` on `cds3`.
+2. Set the CDS upstream of nginx to two nodes: `cds-perf/setup/setup-nginx.sh -s cds -n 2`
+   on the nginx node.
+3. Remove `cds3` from the node list of the bastion node: in `/etc/hosts`, change the comment
+   `# cds-perf` of the `cds3` line to `# cds-perf-off`. Then `cds-admin.py` restarts and
+   reads two nodes only.
+4. In `test-metadata.json`, set the CDS node count to 2.
+5. Start on the bastion node:
+
+```
+-d 5 -w 1 -u R6 -X level -q 10 -c "50 100 200" \
+  -i t1_anonymous_profile_creation,t2_profile_update,t3_registration_sync,s1_,s4_ \
+  -L "t3_registration_sync=100" -L "s1_search_exact_email=50" -L "s4_list_by_last_name=50"
+```
+
+Record the CloudWatch metrics of the CDS database (read only) for both parts:
+`CPUUtilization` and `DBLoad`, 1-minute period. Performance Insights shows the SQL that
+uses the most database time.
+
+### Decisions from E
+
+P3 is the T1 peak of E1, and P2 is the T1 peak of E2.
+
+| Result | Decision |
+|--------|----------|
+| P3 is 1.3 times P2 or more, and the database CPU at P3 is below 85 % | Keep Three Node 2 Core. Its database is db.m6i.4xlarge. Its fixed rates are 25, 50, and 75 % of P3. |
+| P3 is less than 1.3 times P2 | Name the next limit. Publish Single and Two Node 2 Core only. |
+| P2 is more than 1.1 times 1,630/s | The Two Node 2 Core headline on db.m6i.2xlarge was limited by the database. Use db.m6i.4xlarge for all final deployments, so that all deployments have the same database. |
+| P2 is 1.1 times 1,630/s or less | Single and Two Node 2 Core keep db.m6i.2xlarge. State the database class with each deployment. |
 
 ## Part 2: final runs
 

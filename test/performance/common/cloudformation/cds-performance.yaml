@@ -149,7 +149,7 @@ Parameters:
     Description: The instance class of the CDS RDS instance.
     Type: String
     Default: db.m6i.xlarge
-    AllowedValues: [db.m6i.large, db.m6i.xlarge, db.m6i.2xlarge]
+    AllowedValues: [db.m6i.large, db.m6i.xlarge, db.m6i.2xlarge, db.m6i.4xlarge]
   CDSDBStorageGB:
     Description: The gp3 storage of the CDS RDS instance in GB. Use 100 or more.
     Type: Number
