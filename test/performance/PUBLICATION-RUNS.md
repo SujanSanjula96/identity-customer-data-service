@@ -278,11 +278,12 @@ Both stacks run the same tests:
 three-node-cluster/start-performance.sh -D ... -M c6i.xlarge -Q 5g -E db.m6i.4xlarge -s cds-1-0-0-seed-100k -- \
   -d 5 -w 1 -u R6 -X level -q 10 -c "50 100 200 300" \
   -i t1_anonymous_profile_creation,t2_profile_update,t3_registration_sync,s1_,s4_,t4_login_sync_rate \
+  -e t1_anonymous_profile_creation_rate,t2_profile_update_rate,t3_registration_sync_rate \
   -L "s1_search_exact_email=50 100" -L "s4_list_by_last_name=50 100" -L "t4_login_sync_rate=150 250"
 ```
 
-For E2, use `two-node-cluster/start-performance.sh`. The `-e _rate` filter is not used, so
-the `-i` list names the scenarios.
+For E2, use `two-node-cluster/start-performance.sh`. The filters match substrings, so the
+`-e` list removes the fixed-rate variants of T1 to T3, and T4 stays.
 
 Record the CloudWatch metrics of both CDS databases (read only): `CPUUtilization` and
 `DBLoad`, 1-minute period. Performance Insights shows the SQL that uses the most database
