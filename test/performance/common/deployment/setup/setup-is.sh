@@ -190,7 +190,7 @@ keytool -importcert -noprompt -alias perf-primary -file "$bundle_dir/certs/is-pr
 # CDS needs internal_cds_profile_link for POST /profiles/link
 # (auth_server.required_scopes in the CDS configuration), but the template has
 # only internal_org_cds_profile_link. Without the scope, the client
-# application gets no link scope, and T5 and T6 get 403. Add the scope to the
+# application gets no link scope, and T5 gets 403. Add the scope to the
 # profile API resource, after its delete scope.
 # A pack with the CDS integration has the scope in system-api-resource.xml.j2.
 cds_section="$res_dir/is-cds-section.toml"

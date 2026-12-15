@@ -39,20 +39,16 @@ performance work (`cds-test-cases-plan.md`). `perf-test-cds.sh -l` lists the sce
 | `t2_profile_update` | T2. `PATCH /profiles/{id}` with 2 traits (no rule attribute). | users | `1 Update Profile` |
 | `t3_registration_sync` | T3. IS sends `POST_ADD_USER` (Basic authentication, no call to IS). | users | `1 Registration Sync` |
 | `t4_login_sync` | T4. Register, anonymous profile, activity, `AUTHENTICATION_SUCCESS`, then poll until the merge shows. The first 8 polls wait 25 ms; after that each wait is 1.5 times the wait before, to at most 1 s, so that the polls of a slow merge do not load CDS (properties `pollFastMs`, `pollFastCount`, `pollGrowth`, `pollMaxMs`, `pollLimitMs`). | users | `3 Login Sync`, `5 Time To Merge` |
-| `t5_profile_link` | T5. Anonymous profile, add rule attributes, `POST /profiles/link`. Rule set R1, no matching data. | users | `3 Link Profile` |
-| `t6_profile_link_fuzzy` | T6. As T5, with rule set R4. 20 % of the rows match a seed profile with typos. | users | `3 Link Profile` |
-| `t7_unification_r1` to `_r5` | T7. Anonymous profiles with rule attributes at a fixed arrival rate: 20 % exact, 20 % fuzzy, 60 % no match. | rate | `1 Create Profile`, and the queue statistics |
-| `t7_unification_r4_not_decisive` | T7 with rule set R4 and `deterministic_match_decisive` off. | rate | as T7 |
-| `t8_rule_activation_reindex` | T8. Backfill of a new exact rule and a new fuzzy rule, a backfill during T1 load, and the index removal. | script | `t8-reindex.jsonl`, `t8-load.csv` |
-| `t6_profile_link_exact` | T6 with rule set R6 (exact rules only). | users | `3 Link Profile` |
-| `t7_unification_r6`, `_r7` | T7 with rule set R6 (email, phone, NIC) and R7 (R6 and a fuzzy address). | rate | as T7 |
+| `t5_profile_link` | T5. Anonymous profile, add rule attributes, `POST /profiles/link`. The base rule set of `-u` (E2F1 in the publication runs), no matching data. | users | `3 Link Profile` |
+| `t7_unification_e1`, `_f1`, `_e1f1`, `_e2f1`, `_e2f2`, `_e3f2` | T7. Anonymous profiles with rule attributes at a fixed arrival rate: 20 % exact, 20 % fuzzy, 60 % no match. One scenario for each rule set. | rate | `1 Create Profile`, and the queue statistics |
+| `t8_rule_activation_reindex` | T8. Backfill of a new exact rule and a new fuzzy rule, a backfill during T1 load, and the index removal. Rule set E3F2. | script | `t8-reindex.jsonl`, `t8-load.csv` |
 | `t1_anonymous_profile_creation_rate` | T1 at a fixed rate (open model). | rate (default `400 800 1200`) | `1 Create Profile` |
 | `t2_profile_update_rate` | T2 at a fixed rate. | rate (default `400 800 1200`) | `1 Update Profile` |
 | `t3_registration_sync_rate` | T3 at a fixed rate. | rate (default `400 800 1200`) | `1 Registration Sync` |
 | `t4_login_sync_rate` | T4 at a fixed rate of new sign-in flows. | rate (default `50 100 200 300 500`) | `3 Login Sync`, `5 Time To Merge` |
-| `t7_backlog_r6`, `_r7` | The matching backlog: the `drain` level only, with rule set R6 or R7. | rate (`drain`) | the drain time in `queue-summary.csv` |
-| `s1_search_exact_email` | S1. `GET /profiles?filter=traits.email eq <email>`. Each email belongs to a seed profile; a response without a profile is an error. Rule set R6, as S3 and S4. | users (default `10 50 100`) | `1 Search Exact Email` |
-| `s2_search_fuzzy_name` | S2. `GET /profiles?fuzzyFilter=traits.first_name eq <typo> and traits.last_name eq <name>`. Rule set R5 (the fuzzy name rules). | users (default `10 50 100`) | `1 Search Fuzzy Name` |
+| `t7_backlog_e1`, `_f1`, `_e1f1`, `_e2f1`, `_e2f2`, `_e3f2` | The matching backlog: the `drain` level only, with one rule set. | rate (`drain`) | the drain time and the matching rate in `queue-summary.csv` |
+| `s1_search_exact_email` | S1. `GET /profiles?filter=traits.email eq <email>`. Each email belongs to a seed profile; a response without a profile is an error. Rule set E2F1, as S2 to S4. | users (default `10 50 100`) | `1 Search Exact Email` |
+| `s2_search_fuzzy_name` | S2. `GET /profiles?fuzzyFilter=traits.full_name eq <full name with a typo>`. Rule set E2F1 (the fuzzy full name rule). | users (default `10 50 100`) | `1 Search Fuzzy Name` |
 | `s3_search_contains_email` | S3. `GET /profiles?filter=traits.email co <local part>`. | users (default `10 50 100`) | `1 Search Contains Email` |
 | `s4_list_by_last_name` | S4. `GET /profiles?filter=traits.last_name eq <name>&page_size=20`. | users (default `10 50 100`) | `1 List By Last Name` |
 
@@ -80,21 +76,35 @@ the base rule set of `-u`) again. This is the method of the IS performance tests
 restart IS before each test. A restore of 100,000 profiles takes about 20 seconds.
 
 **Rule sets.** All rule attributes are traits, so that the tests do not depend on the IS
-claims. `tools/cds-admin.py` makes them.
+claims. `tools/cds-admin.py` makes them. The name of a rule set gives the number of rules:
+E = exact (deterministic), F = fuzzy. Each step of the list adds one rule or changes one
+rule.
 
-| Rule set | Exact rules | Fuzzy rules |
-|----------|-------------|-------------|
-| R1 | email | none |
-| R2 | none | first name |
-| R3 | email | first name |
-| R4 | email, phone | first name, address |
-| R5 | email, phone, nic | first name, last name, address |
-| R6 | email, phone, nic | none |
-| R7 | email, phone, nic | address |
+| Rule set | Exact rules | Fuzzy rules | Used by |
+|----------|-------------|-------------|---------|
+| E1 | email | none | T7 |
+| F1 | none | full name | T7 |
+| E1F1 | email | full name | T7 |
+| E2F1 | email, phone | full name | the base (`-u E2F1`): T1 to T5, S1 to S4, and T7 |
+| E2F2 | email, phone | full name, address | T7 |
+| E3F2 | email, phone, nic | full name, address | T7, T8, the seed |
+
+The fuzzy name rule uses the trait `full_name` (the first name and the last name). CDS
+skips a blocking key group that has more than 100 profiles (`MaxCandidatesPerRule`). With
+realistic names, many first names and many last names alone are in such a group, so a
+rule on the first name or the last name measures mostly the skip. The exact and phonetic
+key groups of the full name are much smaller (the largest has 82 profiles in the seed of
+100,000). The LSH key groups (4 bands of character bigrams) of the full name and of the
+address have more than 100 profiles for almost all values at 100,000 profiles, so CDS
+finds a fuzzy full name match mostly through the phonetic key, and the fuzzy address rule
+finds few candidates. `data-gen.py stats` shows the exact-value groups of a data file.
+
+`-u` sets the base rule set: the rule set of the scenarios whose line sets no rule set
+(T1 to T5). Without `-u`, these scenarios use the rule set of the seed snapshot (E3F2).
 
 **Seed and snapshot.** Before the tests, `run-performance-tests.sh` makes the seed
 profiles through `POST /profiles` (`-S`, default 100,000: 70 % permanent with rule values,
-30 % anonymous) with rule set R5 active. Thus the unification index has all rule
+30 % anonymous) with rule set E3F2 active. Thus the unification index has all rule
 attributes. Then it saves a snapshot of the CDS database. Before T5 to T8, the runner
 restores the snapshot, sets the rule set in the database, and restarts CDS (the rules
 cache and the fuzzy caches). The bastion node uses the control key of the run for the
@@ -126,8 +136,11 @@ users of the seed profiles and the dump. `seed.log` has the time of each seed st
 ```
 -- -i t1_,t2_,t3_,t4_,t5_           group A
 -- -i t8_,t7_                       group B
--- -i t6_                           group C
+-- -i t7_backlog_                   the backlog level of all rule sets
 ```
+
+`-i` and `-e` match a part of the name. Thus `-i t7_unification_e1` also selects
+`t7_unification_e1f1`. To select only E1, add `-e e1f1`.
 
 ## Local run
 

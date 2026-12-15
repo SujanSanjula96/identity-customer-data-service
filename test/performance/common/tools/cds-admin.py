@@ -7,8 +7,10 @@ pg_dump, pg_restore, and ssh with the control key of the run.
 
 Subcommands:
     schema                 Make the trait attributes that the tests use.
-    rules                  Make the 6 unification rules of rule set R5 (all active).
-    ruleset <name>         Activate only the rules of one rule set: NONE, R1 to R7.
+    rules                  Make the 5 unification rules of rule set E3F2 (all active). The old
+                           rules perf-first-name and perf-last-name are deleted.
+    ruleset <name>         Activate only the rules of one rule set: NONE, E1, F1, E1F1, E2F1,
+                           E2F2, or E3F2 (E = exact rules, F = fuzzy rules).
                            Changes the database, then restarts CDS (the rules cache).
     decisive <true|false>  Set deterministic_match_decisive in the admin config.
     is-users <prefix> <first> <count>
@@ -78,11 +80,13 @@ API = f"/t/{ORG}/cds/api/v1"
 
 TRAITS = [
     ("email", "string"), ("phone", "string"), ("nic", "string"), ("first_name", "string"),
-    ("last_name", "string"), ("address", "string"), ("alt_email", "string"),
+    ("last_name", "string"), ("full_name", "string"), ("address", "string"), ("alt_email", "string"),
     ("alt_name", "string"), ("last_page", "string"), ("page_views", "integer"),
 ]
 
-# Rule set R5. The other rule sets are subsets (RULE_SETS).
+# Rule set E3F2 (all rules). The other rule sets are subsets (RULE_SETS). The fuzzy name rule
+# uses the full name: with realistic data, many first names and last names alone are shared by
+# more than 100 profiles, and CDS skips such a blocking key group (MaxCandidatesPerRule).
 RULES = [
     {"rule_name": "perf-email", "property_name": "traits.email", "priority": 1,
      "attribute_type": "EMAIL", "unification_method": "deterministic"},
@@ -90,22 +94,22 @@ RULES = [
      "attribute_type": "PHONE", "unification_method": "deterministic"},
     {"rule_name": "perf-nic", "property_name": "traits.nic", "priority": 3,
      "attribute_type": "UNIQUE_ID", "unification_method": "deterministic"},
-    {"rule_name": "perf-first-name", "property_name": "traits.first_name", "priority": 4,
+    {"rule_name": "perf-full-name", "property_name": "traits.full_name", "priority": 4,
      "attribute_type": "NAME", "unification_method": "fuzzy"},
-    {"rule_name": "perf-last-name", "property_name": "traits.last_name", "priority": 5,
-     "attribute_type": "NAME", "unification_method": "fuzzy"},
-    {"rule_name": "perf-address", "property_name": "traits.address", "priority": 6,
+    {"rule_name": "perf-address", "property_name": "traits.address", "priority": 5,
      "attribute_type": "LOCATION", "unification_method": "fuzzy"},
 ]
+# Rules of the old rule sets. cmd_rules deletes them.
+OLD_RULES = ("perf-first-name", "perf-last-name")
+# The name gives the number of rules: E = exact (deterministic), F = fuzzy.
 RULE_SETS = {
     "NONE": [],
-    "R1": ["perf-email"],
-    "R2": ["perf-first-name"],
-    "R3": ["perf-email", "perf-first-name"],
-    "R4": ["perf-email", "perf-phone", "perf-first-name", "perf-address"],
-    "R5": [r["rule_name"] for r in RULES],
-    "R6": ["perf-email", "perf-phone", "perf-nic"],
-    "R7": ["perf-email", "perf-phone", "perf-nic", "perf-address"],
+    "E1": ["perf-email"],
+    "F1": ["perf-full-name"],
+    "E1F1": ["perf-email", "perf-full-name"],
+    "E2F1": ["perf-email", "perf-phone", "perf-full-name"],
+    "E2F2": ["perf-email", "perf-phone", "perf-full-name", "perf-address"],
+    "E3F2": [r["rule_name"] for r in RULES],
 }
 
 
@@ -254,11 +258,16 @@ def cmd_schema():
 def cmd_rules():
     status, current = api("GET", "/unification-rules", ok=None)
     present = {r["rule_name"]: r for r in (current or []) if isinstance(r, dict)}
+    # The old name rules of the rule sets R1 to R7 hold the priorities 4 and 5.
+    for name, rule in present.items():
+        if name in OLD_RULES and rule.get("rule_id"):
+            api("DELETE", f"/unification-rules/{rule['rule_id']}")
+            print(f"Deleted the old rule {name}")
     for rule in RULES:
         if rule["rule_name"] in present:
             continue
         api("POST", "/unification-rules", dict(rule, is_active=True), ok=(201,))
-    print(f"Rules: {len(RULES)} (rule set R5)")
+    print(f"Rules: {len(RULES)} (rule set E3F2)")
 
 
 def cmd_ruleset(name):
@@ -341,7 +350,7 @@ def cmd_load_seed(path, threads=32):
             if row["kind"] == "permanent":
                 body = {"traits": {
                     k: row[k] for k in ("email", "phone", "nic", "first_name", "last_name",
-                                        "address", "alt_email", "alt_name")}}
+                                        "full_name", "address", "alt_email", "alt_name")}}
             else:
                 body = {"traits": {"last_page": "/home", "page_views": 1}}
             try:

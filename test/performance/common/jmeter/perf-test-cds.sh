@@ -41,35 +41,43 @@ tools="$perf_dir/common/tools"
 #   t7_backlog_*   the matching backlog: a burst of jobs, then the time to an
 #                  empty queue (the "drain" level).
 #   s1_ to s4_     profile search. They restore the seed snapshot and use rule
-#                  set R5, because the fuzzy search needs the fuzzy name rules.
+#                  set E2F1, the base rule set. S2 needs its fuzzy full name rule.
+#
+# The rule sets (cds-admin.py RULE_SETS). The name gives the number of rules:
+# E = exact (deterministic), F = fuzzy.
+#   E1    email                 E2F1  email, phone + full name (the base, -u E2F1)
+#   F1    full name             E2F2  email, phone + full name, address
+#   E1F1  email + full name     E3F2  email, phone, NIC + full name, address (the seed)
+# T5 has no rule set of its own: it uses the base rule set of -u. T7 runs each rule
+# set (t7_unification_<rule set> at fixed rates, t7_backlog_<rule set> at "drain").
 # --------------------------------------------------------------------------- #
 scenarios=(
   "t1_anonymous_profile_creation|T1 Anonymous Profile Creation|profile/Anonymous_Visitor_Profile_Creation.jmx|1 Create Profile|users||"
   "t2_profile_update|T2 Profile Update|profile/Profile_Update.jmx|1 Update Profile|users||"
   "t3_registration_sync|T3 Registration Sync|sync/Registration_Sync.jmx|1 Registration Sync|users||"
   "t4_login_sync|T4 Login Sync|sync/Login_Sync.jmx|3 Login Sync;5 Time To Merge@mergeMs|users||"
-  "t5_profile_link|T5 Profile Link (exact rules)|profile/Profile_Link.jmx|3 Link Profile|users|restore;ruleset R1|incoming:0:0"
-  "t6_profile_link_fuzzy|T6 Profile Link (fuzzy rules)|profile/Profile_Link.jmx|3 Link Profile|users|restore;ruleset R4|incoming:0:20"
-  "t6_profile_link_exact|T6 Profile Link (exact rules R6)|profile/Profile_Link.jmx|3 Link Profile|users|restore;ruleset R6|incoming:0:20"
-  "t7_unification_r1|T7 Unification R1 (1 exact)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R1|incoming:20:20"
-  "t7_unification_r2|T7 Unification R2 (1 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R2|incoming:20:20"
-  "t7_unification_r3|T7 Unification R3 (1 exact, 1 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R3|incoming:20:20"
-  "t7_unification_r4|T7 Unification R4 (2 exact, 2 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R4|incoming:20:20"
-  "t7_unification_r5|T7 Unification R5 (3 exact, 3 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R5|incoming:20:20"
-  "t7_unification_r6|T7 Unification R6 (3 exact)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R6|incoming:20:20"
-  "t7_unification_r7|T7 Unification R7 (3 exact, fuzzy address)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R7|incoming:20:20"
-  "t7_unification_r4_not_decisive|T7 Unification R4, deterministic_match_decisive off|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R4;decisive false|incoming:20:20"
-  "t8_rule_activation_reindex|T8 Rule Activation and Reindex|t8-reindex.sh||script|restore;ruleset R5|"
+  "t5_profile_link|T5 Profile Link (base rule set)|profile/Profile_Link.jmx|3 Link Profile|users|restore|incoming:0:0"
+  "t7_unification_e1|T7 Unification E1 (1 exact)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E1|incoming:20:20"
+  "t7_unification_f1|T7 Unification F1 (1 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset F1|incoming:20:20"
+  "t7_unification_e1f1|T7 Unification E1F1 (1 exact, 1 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E1F1|incoming:20:20"
+  "t7_unification_e2f1|T7 Unification E2F1 (2 exact, 1 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E2F1|incoming:20:20"
+  "t7_unification_e2f2|T7 Unification E2F2 (2 exact, 2 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E2F2|incoming:20:20"
+  "t7_unification_e3f2|T7 Unification E3F2 (3 exact, 2 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E3F2|incoming:20:20"
+  "t8_rule_activation_reindex|T8 Rule Activation and Reindex|t8-reindex.sh||script|restore;ruleset E3F2|"
   "t1_anonymous_profile_creation_rate|T1 Anonymous Profile Creation (fixed rate)|profile/Anonymous_Visitor_Profile_Creation_Rate.jmx|1 Create Profile|rate:0.25|||400 800 1200"
   "t2_profile_update_rate|T2 Profile Update (fixed rate)|profile/Profile_Update_Rate.jmx|1 Update Profile|rate:0.25|||400 800 1200"
   "t3_registration_sync_rate|T3 Registration Sync (fixed rate)|sync/Registration_Sync_Rate.jmx|1 Registration Sync|rate:0.25|||400 800 1200"
   "t4_login_sync_rate|T4 Login Sync (fixed rate)|sync/Login_Sync_Rate.jmx|3 Login Sync;5 Time To Merge@mergeMs|rate:2|||50 100 200 300 500"
-  "t7_backlog_r6|T7 Matching Backlog R6 (3 exact)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R6|incoming:20:20|drain"
-  "t7_backlog_r7|T7 Matching Backlog R7 (3 exact, fuzzy address)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset R7|incoming:20:20|drain"
-  "s1_search_exact_email|S1 Search by Email|search/Search_Exact_Email.jmx|1 Search Exact Email|users|restore;ruleset R6|incoming:100:0|10 50 100"
-  "s2_search_fuzzy_name|S2 Search by Similar Name|search/Search_Fuzzy_Name.jmx|1 Search Fuzzy Name|users|restore;ruleset R5|incoming:0:100|10 50 100"
-  "s3_search_contains_email|S3 Search by Part of Email|search/Search_Contains_Email.jmx|1 Search Contains Email|users|restore;ruleset R6|incoming:100:0|10 50 100"
-  "s4_list_by_last_name|S4 List by Last Name|search/List_By_Last_Name.jmx|1 List By Last Name|users|restore;ruleset R6|incoming:100:0|10 50 100"
+  "t7_backlog_e1|T7 Matching Backlog E1 (1 exact)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E1|incoming:20:20|drain"
+  "t7_backlog_f1|T7 Matching Backlog F1 (1 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset F1|incoming:20:20|drain"
+  "t7_backlog_e1f1|T7 Matching Backlog E1F1 (1 exact, 1 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E1F1|incoming:20:20|drain"
+  "t7_backlog_e2f1|T7 Matching Backlog E2F1 (2 exact, 1 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E2F1|incoming:20:20|drain"
+  "t7_backlog_e2f2|T7 Matching Backlog E2F2 (2 exact, 2 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E2F2|incoming:20:20|drain"
+  "t7_backlog_e3f2|T7 Matching Backlog E3F2 (3 exact, 2 fuzzy)|unification/Unification_Load.jmx|1 Create Profile|rate|restore;ruleset E3F2|incoming:20:20|drain"
+  "s1_search_exact_email|S1 Search by Email|search/Search_Exact_Email.jmx|1 Search Exact Email|users|restore;ruleset E2F1|incoming:100:0|10 50 100"
+  "s2_search_fuzzy_name|S2 Search by Similar Name|search/Search_Fuzzy_Name.jmx|1 Search Fuzzy Name|users|restore;ruleset E2F1|incoming:0:100|10 50 100"
+  "s3_search_contains_email|S3 Search by Part of Email|search/Search_Contains_Email.jmx|1 Search Contains Email|users|restore;ruleset E2F1|incoming:100:0|10 50 100"
+  "s4_list_by_last_name|S4 List by Last Name|search/List_By_Last_Name.jmx|1 List By Last Name|users|restore;ruleset E2F1|incoming:100:0|10 50 100"
 )
 
 # --------------------------------------------------------------------------- #
@@ -120,10 +128,11 @@ Usage: $0 [options]
   -i <names>     Run only the scenarios whose name contains one of these texts,
                  separated by commas. For example: -i t1_,t2_,t3_
   -e <names>     Do not run the scenarios whose name contains one of these texts.
-  -n <count>     The seed profile count, for the data of T5 to T7. Default: $seed_count.
-  -u <rule set>  The rule set of the scenarios that set no rule set (T1 to T4), for
-                 example R6 (exact rules only). Default: the rules of the seed
-                 snapshot (R5).
+  -n <count>     The seed profile count, for the data of T5, T7, and S1 to S4. Default: $seed_count.
+  -u <rule set>  The base rule set: the rule set of the scenarios that set no rule
+                 set (T1 to T5), for example E2F1 (email, phone + full name). The
+                 publication runs use -u E2F1. Default: the rules of the seed
+                 snapshot (E3F2).
   -q <minutes>   After each level, wait at most this time for an empty unification
                  queue. Default: $queue_wait_minutes.
   -L <name>=<levels>
@@ -296,8 +305,8 @@ wait_for_queue() {
 # a new TLS connection for each request uses all the client ports of the load
 # generator. Thus the runs below keep the connections open.
 
-# The active rule set. The seed snapshot has rule set R5, and a "restore" step goes back to it.
-active_ruleset=R5
+# The active rule set. The seed snapshot has rule set E3F2, and a "restore" step goes back to it.
+active_ruleset=E3F2
 
 # run_prepare STEPS - runs the cds-admin.py steps (separated by ";"). Returns 1 if a step fails.
 run_prepare() {
@@ -307,7 +316,7 @@ run_prepare() {
   for step in "${steps[@]}"; do
     if [ "$step" = "restore" ]; then
       python3 "$tools/cds-admin.py" restore "${SNAPSHOT:?Set SNAPSHOT to the seed snapshot}" || return 1
-      active_ruleset=R5
+      active_ruleset=E3F2
     else
       # shellcheck disable=SC2086  # The step has a command and its arguments.
       python3 "$tools/cds-admin.py" $step || return 1
@@ -338,12 +347,13 @@ for entry in "${scenarios[@]}"; do
   echo "## $display"
   # Each scenario starts with an empty unification queue (see cmd_purge_queue).
   python3 "$tools/cds-admin.py" purge-queue || true
-  # -X: each test starts from the seed snapshot (rule set R5).
+  # -X: each test starts from the seed snapshot (rule set E3F2).
   if [ -n "$fresh_start" ] && [[ "$prepare" != restore* ]]; then
     prepare="restore${prepare:+;$prepare}"
   fi
   # -u: a scenario that sets no rule set runs with the base rule set. After a restore,
-  # the rule set is R5 again, so the scenario sets the base rule set again.
+  # the rule set is E3F2 again, so the scenario sets the base rule set again. With
+  # -X level, run_prepare runs these steps before each level (restore, then the base).
   if [ -n "${base_ruleset:-}" ] && [[ "$prepare" != *ruleset* ]] &&
     { [ "$active_ruleset" != "$base_ruleset" ] || [[ "$prepare" == restore* ]]; }; then
     prepare="${prepare:+$prepare;}ruleset $base_ruleset"

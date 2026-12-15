@@ -22,20 +22,29 @@ Subcommands:
     data-gen.py seed <count> <out.csv>
         The existing profiles. 70 % are permanent profiles (with a user ID and
         rule attributes). 30 % are anonymous profiles (no rule attributes).
-        Columns: index,kind,user_id,email,phone,nic,first_name,last_name,address,alt_email,alt_name
+        Columns: index,kind,user_id,email,phone,nic,first_name,last_name,full_name,address,
+                 alt_email,alt_name
+        full_name is the first name, a space, and the last name.
 
     data-gen.py incoming <seed count> <offset> <rows> <out.csv> [<exact %> <fuzzy %>]
-        Profiles that come in during a test (T5, T6, T7). The default mix is
+        Profiles that come in during a test (T5, T7, S1 to S4). The default mix is
         20 % exact match, 20 % fuzzy match only, and 60 % no match. An exact row
         copies all rule values of one permanent seed profile. A fuzzy row has new
-        email, phone, and nic values, a typo in the first name and in the
-        address, and the same last name. A "no match" row is a new person. Its
-        name can still be a common name, as with real data. Use a new offset for
-        each test level, so that each level has new values.
-        Columns: kind,email,phone,nic,first_name,last_name,address
+        email, phone, and nic values (no exact match), one typo in the full name
+        (in the first-name part or in the last-name part, picked at random), and
+        one typo in the address. The first_name and last_name columns have the
+        same typo as full_name. A "no match" row is a new person. Its name can
+        still be a common name, as with real data. Use a new offset for each
+        test level, so that each level has new values.
+        Columns: kind,email,phone,nic,first_name,last_name,full_name,address
 
     data-gen.py stats <out.csv>
-        Print how often the most common names, cities, and email domains occur.
+        Print how often the most common names, cities, and email domains occur,
+        and the groups of the same value for the name and address columns: the
+        largest group and the share of profiles in a group of more than 100
+        (CDS skips such a blocking key group, MaxCandidatesPerRule). These are
+        the exact-value groups. The fuzzy keys of CDS (phonetic codes and LSH
+        bands) can make larger groups.
 
 The matcher of CDS ignores some values (for example the domains example.com and
 test.com, and local parts such as test or admin). The values here avoid them.
@@ -141,6 +150,8 @@ NEIGHBOURS = {
 # Share of persons who get a rare name (from the name parts) instead of a listed name.
 RARE_FIRST = 0.40
 RARE_LAST = 0.35
+# CDS skips a blocking key group with more profiles than this (MaxCandidatesPerRule).
+MAX_CANDIDATES = 100
 # The person numbers of the "no match" rows start here, after all seed numbers.
 NEW_PERSON_BASE = 2000000
 
@@ -279,7 +290,8 @@ def seed_row(i):
     return {
         "index": i, "kind": kind, "user_id": f"seed-user-{i}" if kind == "permanent" else "",
         "email": v["email"], "phone": v["phone"], "nic": v["nic"], "first_name": v["first_name"],
-        "last_name": v["last_name"], "address": v["address"], "alt_email": v["email"],
+        "last_name": v["last_name"], "full_name": f"{v['first_name']} {v['last_name']}",
+        "address": v["address"], "alt_email": v["email"],
         "alt_name": f"{v['first_name']} {v['last_name']}",
     }
 
@@ -325,7 +337,7 @@ def new_values(n, rnd):
 
 def cmd_seed(count, out):
     cols = ["index", "kind", "user_id", "email", "phone", "nic", "first_name", "last_name",
-            "address", "alt_email", "alt_name"]
+            "full_name", "address", "alt_email", "alt_name"]
     with open(out, "w", newline="") as handle:
         w = csv.DictWriter(handle, fieldnames=cols)
         w.writeheader()
@@ -340,7 +352,7 @@ def cmd_incoming(seed_count, offset, rows, out, exact_pct=20, fuzzy_pct=20):
     if not permanent:
         print("The seed has no permanent profiles.", file=sys.stderr)
         return 1
-    cols = ["kind", "email", "phone", "nic", "first_name", "last_name", "address"]
+    cols = ["kind", "email", "phone", "nic", "first_name", "last_name", "full_name", "address"]
     with open(out, "w", newline="") as handle:
         w = csv.writer(handle)
         w.writerow(cols)
@@ -350,16 +362,22 @@ def cmd_incoming(seed_count, offset, rows, out, exact_pct=20, fuzzy_pct=20):
             if choice < exact_pct:
                 s = seed_row(rnd.choice(permanent))
                 w.writerow(["exact", s["email"], s["phone"], s["nic"], s["first_name"],
-                            s["last_name"], s["address"]])
+                            s["last_name"], s["full_name"], s["address"]])
             elif choice < exact_pct + fuzzy_pct:
                 s = seed_row(rnd.choice(permanent))
                 v = new_values(n, rnd)
-                w.writerow(["fuzzy", v["email"], v["phone"], v["nic"], typo(s["first_name"], rnd),
-                            s["last_name"], typo(s["address"], rnd)])
+                # One typo in the full name: in the first-name part or in the last-name part.
+                first, last = s["first_name"], s["last_name"]
+                if rnd.random() < 0.5:
+                    first = typo(first, rnd)
+                else:
+                    last = typo(last, rnd)
+                w.writerow(["fuzzy", v["email"], v["phone"], v["nic"], first, last, f"{first} {last}",
+                            typo(s["address"], rnd)])
             else:
                 v = new_values(n, rnd)
                 w.writerow(["none", v["email"], v["phone"], v["nic"], v["first_name"],
-                            v["last_name"], v["address"]])
+                            v["last_name"], f"{v['first_name']} {v['last_name']}", v["address"]])
     return 0
 
 
@@ -379,6 +397,15 @@ def cmd_stats(path):
     for col in ("email", "phone", "nic"):
         c = Counter(r[col] for r in rows)
         print(f"{col}: {len(c)} distinct of {total}")
+    # The exact-value groups of the fuzzy rule attributes (case and spaces ignored).
+    for col in ("first_name", "last_name", "full_name", "address"):
+        if col not in rows[0]:
+            continue
+        c = Counter(" ".join(r[col].lower().split()) for r in rows)
+        value, largest = c.most_common(1)[0]
+        over = sum(n for n in c.values() if n > MAX_CANDIDATES)
+        print(f"{col} groups: largest {largest} ({value}), {100 * over / total:.1f} % of the "
+              f"profiles in groups of more than {MAX_CANDIDATES}")
     return 0
 
 

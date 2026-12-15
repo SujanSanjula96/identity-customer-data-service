@@ -8,7 +8,7 @@ T1 (profile/Anonymous_Visitor_Profile_Creation.jmx) is not generated. Its fixed-
 variant is.
 
 Plans:
-    T2 to T7                    the closed-model plans (property concurrency: the users).
+    T2 to T5, T7                the closed-model plans (property concurrency: the users).
     *_Rate.jmx (T1 to T4)       the open-model plans. A Precise Throughput Timer on the
                                 measured request sets the arrival rate (property rate, in
                                 requests or flows for each second). The runner sets enough
@@ -164,7 +164,9 @@ def plan(name, comment, extra_udv, body):
 
 PROFILES = "/t/${ORG}/cds/api/v1/profiles"
 TRAIT_BODY = ('{"traits":{"email":"${email}","phone":"${phone}","nic":"${nic}","first_name":"${first_name}",'
-              '"last_name":"${last_name}","address":"${address}"}}')
+              '"last_name":"${last_name}","full_name":"${full_name}","address":"${address}"}}')
+# The columns of data-gen.py incoming.
+DATA_COLUMNS = "kind,email,phone,nic,first_name,last_name,full_name,address"
 
 
 def write(rel, text):
@@ -325,20 +327,20 @@ def t4_plan(rate):
 t4 = t4_plan(False)
 t4_rate = t4_plan(True)
 
-# T5 and T6 Profile link ----------------------------------------------------
+# T5 Profile link ------------------------------------------------------------
 t5 = plan(
     "Profile Link",
-    "Test cases T5 and T6. 1: the application makes an anonymous profile. 2: it adds the rule "
+    "Test case T5. 1: the application makes an anonymous profile. 2: it adds the rule "
     "attributes (traits from the data file, data-gen.py incoming). 3: it links the profile to a "
     "new user (POST /profiles/link). CDS reads the user from IS, so perf-test-cds.sh makes the "
-    "users of each level in IS first (cds-admin.py is-users, property linkPrefix). Steps 2 and 3 send unification jobs. T5 runs with exact "
-    "rules and no matching data. T6 runs with fuzzy rules, and 20 % of the rows match a seed "
-    "profile with typos. Measured: 3 Link Profile.",
+    "users of each level in IS first (cds-admin.py is-users, property linkPrefix). Steps 2 and 3 send unification jobs. T5 runs with the "
+    "base rule set (perf-test-cds.sh -u, E2F1 in the publication runs) and no matching data. "
+    "Measured: 3 Link Profile.",
     [],
     token_setup(["internal_cds_profile_create", "internal_cds_profile_update", "internal_cds_profile_view",
                  "internal_cds_profile_link"]) +
     thread_group("Applications",
-        csv_data("kind,email,phone,nic,first_name,last_name,address") +
+        csv_data(DATA_COLUMNS) +
         http("1 Create Profile", "POST", PROFILES, "{}", BEARER,
              assert_code(["201"]) + json_extract("profileId", "$.profile_id")) +
         http("2 Add Attributes", "PATCH", PROFILES + "/${profileId}", TRAIT_BODY, BEARER, assert_code(["200"])) +
@@ -356,7 +358,7 @@ t7 = plan(
     [],
     token_setup(["internal_cds_profile_create", "internal_cds_profile_view"]) +
     thread_group("Arrivals",
-        csv_data("kind,email,phone,nic,first_name,last_name,address") + arrival_rate() +
+        csv_data(DATA_COLUMNS) + arrival_rate() +
         http("1 Create Profile", "POST", PROFILES, TRAIT_BODY, BEARER, assert_code(["201"]))))
 
 # S1 to S4 Profile search --------------------------------------------------
@@ -370,7 +372,7 @@ def search_plan(name, label, comment, data_note, query, children=""):
         [],
         token_setup(["internal_cds_profile_view"]) +
         thread_group("Applications",
-            csv_data("kind,email,phone,nic,first_name,last_name,address") +
+            csv_data(DATA_COLUMNS) +
             http(label, "GET", PROFILES + "?" + query + "&page_size=${__P(pageSize,10)}", None, BEARER,
                  assert_code(["200"]) + children)))
 
@@ -394,11 +396,11 @@ s1 = search_plan(
     assert_contains('"profile_id"', "Finds a profile"))
 s2 = search_plan(
     "Search by Similar Name", "1 Search Fuzzy Name",
-    "Test case S2. An agent finds a customer by a name with a typo (fuzzyFilter traits.first_name "
-    "eq <name with a typo> and traits.last_name eq <last name>). CDS uses the blocking keys of the "
-    "active fuzzy rules, so the rule set must have the fuzzy name rules (R5).",
-    "Use the data mode incoming:0:100 (a typo in the first name of a seed person).",
-    "fuzzyFilter=${__urlencode(traits.first_name eq ${first_name} and traits.last_name eq ${last_name})}")
+    "Test case S2. An agent finds a customer by a full name with a typo (fuzzyFilter "
+    "traits.full_name eq <name with a typo>). CDS uses the blocking keys of the active fuzzy "
+    "rules, so the rule set must have the fuzzy full name rule (E2F1 or another set with F).",
+    "Use the data mode incoming:0:100 (a typo in the full name of a seed person).",
+    "fuzzyFilter=${__urlencode(traits.full_name eq ${full_name})}")
 s3 = search_plan(
     "Search by Part of Email", "1 Search Contains Email",
     "Test case S3. An agent finds a customer by a part of the email address (filter traits.email "
