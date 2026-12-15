@@ -284,7 +284,7 @@ def t4_plan(rate):
     "Login Sync" + (" (fixed rate)" if rate else ""),
     "Test case T4. A visitor with an anonymous profile logs in. 0: IS registers the user "
     "(POST_ADD_USER, a permanent profile). 1: the application makes an anonymous profile. "
-    "2: the visitor does an action (PATCH /profiles/Me with the cds_profile cookie). "
+    "2: the visitor does an action (PATCH /profiles/{anonymous id}). "
     "3: IS sends AUTHENTICATION_SUCCESS with the cookie. 4: poll GET /profiles/{anonymous id} "
     "until the merge shows (merged_to or merged_from), at most pollLimitMs (60000) after step 3. The first "
     "pollFastCount (8) polls wait pollFastMs (25 ms). After that, each wait is pollGrowth (1.5) times the "
@@ -307,9 +307,9 @@ def t4_plan(rate):
         http("1 Create Anonymous Profile", "POST", PROFILES, "{}", BEARER,
              assert_code(["201"]) + json_extract("anonId", "$.profile_id") +
              json_extract("cookie", "$.anonymous_profile_tracker")) +
-        http("2 Add Activity", "PATCH", PROFILES + "/Me",
+        http("2 Add Activity", "PATCH", PROFILES + "/${anonId}",
              '{"traits":{"last_page":"/cart","page_views":${__Random(1,1000)}}}',
-             BEARER + [("Cookie", "cds_profile=${cookie}")], assert_code(["200"])) +
+             BEARER, assert_code(["200"])) +
         http("3 Login Sync", "POST", PROFILES + "/sync",
              '{"event":"AUTHENTICATION_SUCCESS","userId":"${userId}","orgHandle":"${ORG}","profileCookie":"${cookie}"}',
              BASIC_SYNC, assert_code(["200"]) +
