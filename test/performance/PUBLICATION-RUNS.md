@@ -1,6 +1,6 @@
 # CDS 1.0.0 publication runs
 
-This file gives the runs for the public performance results of CDS 1.0.0. There are four
+This file gives the runs for the public performance results of CDS 1.0.0. There are five
 parts:
 
 1. A pilot: one day with two stacks. The pilot settles the open questions. Its numbers are
@@ -9,7 +9,9 @@ parts:
    also internal only.
 3. One informational run (E, two stacks) with a larger database, because runs C and D
    found the database limit. Its numbers are also internal only.
-4. The final runs: the published numbers come only from these runs.
+4. One informational run (F) with the new rule sets. It makes the seed snapshot of the
+   final runs. Its numbers are also internal only.
+5. The final runs: the published numbers come only from these runs.
 
 The README gives the options of the scripts. Each AWS run needs the approval of the owner
 of the AWS account.
@@ -17,7 +19,8 @@ of the AWS account.
 ## Rules for the published numbers
 
 - Each published number comes from a complete run of the released build (CDS 1.0.0, IS
-  7.3.0 with the released CDS update), with the scripts of this branch.
+  7.3.0 with the released CDS update), with the scripts of this branch. If the released IS
+  update is not available, the results of the final runs are internal only.
 - Do not select a lucky pass. For the headline deployment (Two Node 2 Core), run the
   capacity tests 3 times and publish the median. For the other deployments, run 1 time.
 - Do not edit or smooth a number. Do not publish a number for a setup that no run tested.
@@ -36,6 +39,7 @@ of the AWS account.
 | Rule sets of T7 | E1, F1, E1F1, E2F1, E2F2, E3F2 (see "Rule sets" below) |
 | Same start state | `-X level` in the final runs (restore the seed and restart CDS before each level). The pilot and runs C to E used `-X scenario` or `-X level`, as their commands show. |
 | Think time | None. The users of the closed tests send the next request after the response, as in the machine-to-machine tests of the IS publication. User decision, 2026-12-15. |
+| Mode | Manual mode: create the stack in the CloudFormation console, then run the start script with `-O`. |
 
 ### Rule sets
 
@@ -59,13 +63,15 @@ name in a key group of more than 100 profiles, and CDS skips such a group
 The LSH key groups of the full name and of the address are above 100 for about 99 % of
 the profiles, so a fuzzy row finds its seed person mostly through the phonetic key of the
 full name (about 65 % of the fuzzy rows at 100,000 profiles), and rarely through the
-address (about 1 %). State this with the T7 results.
+address (about 1 %). Also, about 38 % of the no-match rows get a review task: different
+persons with the same last name and a similar first name score 0.75 to 0.80, and the review
+threshold is 0.75. These numbers come from a local test. State the numbers that the final
+runs measure with the T7 results.
 
 **Old names.** The pilot and runs C to E (Parts 1 to 1c) used the rule sets R1 to R7 and the
 scenarios of that time (for example `-u R6`, `t6_profile_link_exact`, `t7_backlog_r6`). The
 suite does not have them now. Their commands below are a record of what ran. Do not run
 them again.
-| Mode | Manual mode: create the stack in the CloudFormation console, then run the start script with `-O`. |
 
 ### Stack parameters
 
@@ -78,9 +84,11 @@ them again.
 
 Keep the template defaults for the other parameters (nginx and bastion `c6i.xlarge`,
 IS database `db.m6i.large`, CDS database storage 100 GB). The final runs use ActiveMQ
-`c6i.2xlarge` with a 10 GB heap (`-M c6i.2xlarge -Q 10g`) on all deployments: a closed T3 level
-of 15 minutes puts 1.0 to 1.6 million jobs on the queue, and a 5 GB heap holds about 1.4
-million.
+`c6i.2xlarge` (`ActiveMQInstanceType`) with a 10 GB heap (`-M c6i.2xlarge -Q 10g`) on all
+deployments. A closed T3 level of 10 minutes puts about 0.7 million (Two Node) to 1.1
+million (Three Node) jobs on the queue. A 5 GB heap holds about 1.4 million, and a 10 GB
+heap about 2.8 million. The final stacks start from the snapshot
+`cds-1-0-0-seed-100k-e3f2` (`CDSDBSnapshotId`).
 
 ### Start a run
 
@@ -208,8 +216,8 @@ Test options:
 
 ## Part 1b: informational runs C and D
 
-The pilot used 5-minute levels. The final runs use 15-minute levels, and some risks show
-only with the longer levels. Run C checks these risks on the headline deployment. Run D
+The pilot used 5-minute levels. At that time, the final runs had 15-minute levels, and some
+risks show only with the longer levels. Run C checks these risks on the headline deployment. Run D
 shows if Three Node 2 Core scales before its final run. Both stacks start from the RDS
 snapshot `cds-1-0-0-seed-100k` of pilot B.
 
@@ -337,22 +345,32 @@ P3 is the T1 peak of E3, and P2 is the T1 peak of E2.
 
 Result of run E: P3 is 2,637/s and P2 is 1,704/s (1.55 times). At P3 the database CPU is 56
 to 60 %, and the CDS nodes are at 91 to 100 %. P2 is 1.05 times 1,630/s. Thus Three Node 2
-Core stays, on db.m6i.4xlarge, with the fixed rates 660, 1,320, and 1,980/s. Single and Two
-Node 2 Core keep db.m6i.2xlarge. S4 uses 88 to 95 % of the database CPU on db.m6i.4xlarge,
+Core stays, on db.m6i.4xlarge. Single and Two Node 2 Core keep db.m6i.2xlarge. The final
+runs do not use fixed-rate T1 to T3 levels (see Part 2). S4 uses 88 to 95 % of the database CPU on db.m6i.4xlarge,
 so S4 is limited by the database in all deployments. State this with the S4 results.
 
-## Part 2: final runs
+## Part 1d: informational run F
 
-Each level runs 15 minutes with 5 minutes of warm-up (`-d 15 -w 5`), as in the IS
-publication. The plan is in `final-run-plan.md` of the performance work.
+The B2 change replaced the rule sets R1 to R7 with E1 to E3F2 and added the trait
+`full_name`. The old snapshot `cds-1-0-0-seed-100k` has no `full_name` values and no full
+name keys. Run F checks the new suite on Two Node 2 Core with the method of the final runs,
+and it makes the new seed snapshot. Its numbers are internal only.
 
-### New seed and snapshot
+The stack is Two Node 2 Core (see "Stack parameters") with an empty CDS database
+(`CDSDBSnapshotId` empty, no `-s`). The runner makes the seed with rule set E3F2 before the
+tests (`seed.log`).
 
-The old snapshot `cds-1-0-0-seed-100k` has no `full_name` values and no full name keys. Do
-not use it. The first final stack (Two Node 2 Core) starts with an empty CDS database
-(`CDSDBSnapshotId` empty, no `-s`). The runner makes the seed with rule set E3F2 before
-command A (`seed.log`, about 1.5 hours with the IS users). After you collect command A, make
-the new RDS snapshot:
+```
+two-node-cluster/start-performance.sh -D ... -M c6i.2xlarge -Q 10g -E db.m6i.2xlarge -- \
+  -d 10 -w 3 -u E2F1 -X level -q 4 -c "10 50 200 500" \
+  -i t1_anonymous_profile_creation,t2_profile_update,t3_registration_sync,t4_login_sync_rate,t5_profile_link,t7_unification_e2f1,t7_backlog_e1,t7_backlog_e2f1,t7_backlog_e3f2 \
+  -e t1_anonymous_profile_creation_rate,t2_profile_update_rate,t3_registration_sync_rate,t7_backlog_e1f1 \
+  -L "t4_login_sync_rate=50 75 100" \
+  -L "t5_profile_link=50 200" \
+  -L "t7_unification_e2f1=100 250 500"
+```
+
+23 levels. After you collect the results, make the snapshot of the final runs:
 
 1. On the bastion node, restore the seed:
    `python3 ~/cds-perf/perf/common/tools/cds-admin.py restore ~/cds-perf/seed-100000.dump`
@@ -360,95 +378,151 @@ the new RDS snapshot:
    `cds-1-0-0-seed-100k-e3f2`.
 3. Keep a copy of `<run dir>/secrets.env`. A stack from the snapshot needs the same key.
 
-The other final stacks start from this snapshot (`-s cds-1-0-0-seed-100k-e3f2`), with the
-`secrets.env` of the first stack in the run directory before the first setup.
+### What run F gives to the final runs
+
+- The snapshot `cds-1-0-0-seed-100k-e3f2` and its `secrets.env`.
+- The sustained sign-in rate with E2F1 on Two Node 2 Core. From it, the sign-in rates of
+  Single Node and Three Node 2 Core.
+- The matching rate of E1, E2F1, and E3F2, and the queue after the T3 and T7 levels.
+
+## Part 2: final runs
+
+Each level runs 10 minutes with 3 minutes of warm-up (`-d 10 -w 3`): 7 minutes are
+measured. The runner restores the snapshot and restarts CDS before each level (`-X level`).
+After each level, it waits at most 10 minutes for an empty queue (`-q 10`). The plan is in
+`final-run-plan.md` of the performance work.
+
+### Method
+
+| Model | Tests | Load |
+|-------|-------|------|
+| Closed, no think time (capacity) | T1, T2, T3, T5, S1, S2 | A fixed number of users. Each user sends the next request after the response. |
+| Fixed rate (open model) | T4 sign-in, T7 matching, the backlog test | Requests arrive at a fixed rate. |
+
+T4 and T7 need a fixed rate:
+
+- **T4.** In a closed T4, each user waits for its own merge before it starts the next
+  flow. Then the flow rate measures the merge delay, not the sign-in capacity. At a fixed
+  rate, the time to merge is a result, and the rate is the load.
+- **T7.** The create call returns before the matching. A closed T7 always sends at the peak
+  rate of the API, so the matching load does not change with the number of users. A fixed
+  rate sets the matching load below, near, and above the matching rate of the rule set.
+
+The final runs do not use the fixed-rate T1 to T3 scenarios (`*_rate`). The commands remove
+them with `-e`. S3, S4, the closed T4, and T8 are not in the final runs.
+
+### Seed and snapshot
+
+All final stacks start from the snapshot `cds-1-0-0-seed-100k-e3f2` of run F
+(`CDSDBSnapshotId` and `-s cds-1-0-0-seed-100k-e3f2`). Before the first setup of each stack,
+copy the `secrets.env` of run F into the run directory. Do not use the old snapshot
+`cds-1-0-0-seed-100k`.
 
 ### Levels
 
-| Deployment | Users of T1 to T3 | Users of T5 | T1 and T2 rates (/s) | T3 rates (/s) | T4 rates (/s) |
-|------------|-------------------|-------------|----------------------|---------------|---------------|
-| Single Node 2 Core | 10, 50, 100, 200 | 10, 50, 100 | 25, 50, 75 % of its T1 peak | from command A | from command A |
-| Two Node 2 Core | 10, 50, 100, 200, 500 | 10, 50, 100 | 400, 800, 1,200 | from command A (est. 100, 200, 400) | 50, 75, 100 (est.) |
-| Three Node 2 Core | 10, 50, 100, 200, 500, 1,000 | 10, 50, 100 | 660, 1,320, 1,980 | from command A (est. 150, 300, 600) | from command A (est. 50, 100, 150) |
+All deployments run the same levels, except the sign-in rates.
 
-T7 runs each rule set at 3 rates. The backlog levels of command A give the matching rate of
-each rule set. The 3 rates bracket it: one below, one near, and one above. S1 runs at 10,
-50, and 100 users, S2 at 10 and 25 users.
+| Test | Levels |
+|------|--------|
+| T1, T2, T3 | 10, 50, 200, 500 users |
+| T5 | 50, 200 users |
+| T4 sign-in | Two Node 2 Core: 50, 75, 100 flows/s. Single Node and Three Node 2 Core: set from the run F result. |
+| T7, each of the 6 rule sets | 100, 250, 500 profiles/s |
+| Backlog, each of the 6 rule sets | 1 level (`drain`: 2,000 profiles/s for 30 s, then the time until the queue is empty) |
+| S1 | 50, 100 users |
+| S2 | 10, 25 users |
 
-### Pass 1: two commands on the same stack
+The users of T1 to T3: 10 is normal load, 50 is near the peak, 200 is above the limit, and
+500 shows the stability at overload. The backlog level of a rule set gives its matching
+rate, so the reader can compare each T7 rate with it.
 
-**Command A: capacity and matching rates.** T1 to T3 at the user levels, T5 at 10, 50, and
-100 users, and the backlog level (`drain`) of the 6 rule sets. For Two Node 2 Core:
+### Pass 1: one command for each deployment
 
-```
-two-node-cluster/start-performance.sh -D ... -M c6i.2xlarge -Q 10g -E db.m6i.2xlarge -- \
-  -d 15 -w 5 -u E2F1 -X level -q 10 -c "10 50 100 200 500" \
-  -i t1_anonymous_profile_creation,t2_profile_update,t3_registration_sync,t5_profile_link,t7_backlog_ \
-  -e _rate \
-  -L "t5_profile_link=10 50 100"
-```
-
-`-e _rate` removes the fixed-rate variants of T1 to T3. For Single Node 2 Core, use
-`single-node/start-performance.sh`, `-c "10 50 100 200"`, and
-`-s cds-1-0-0-seed-100k-e3f2`. For Three Node 2 Core, use
-`three-node-cluster/start-performance.sh`, `-E db.m6i.4xlarge`, `-c "10 50 100 200 500 1000"`,
-and `-s cds-1-0-0-seed-100k-e3f2`.
-
-Before command B, read these values from the results of command A:
-
-- The T1 peak (`summary.csv`). The fixed rates of T1 and T2 are 25, 50, and 75 % of it.
-- The T3 rates: rates that the matching can keep up with (`queue-summary.csv`).
-- The matching rate of each rule set (`queue-summary.csv`, the `t7_backlog_*` lines). The T7
-  rates of each rule set bracket it.
-
-**Command B: fixed rates, matching, and search.** Start it on the bastion node after you
-collect command A (see "Start a run"). For Two Node 2 Core:
+All levels are known before the run, so one command is sufficient. For Two Node 2 Core:
 
 ```
--d 15 -w 5 -u E2F1 -X level -q 10 \
-  -i t1_anonymous_profile_creation_rate,t2_profile_update_rate,t3_registration_sync_rate,t4_login_sync_rate,t7_unification_,s1_,s2_ \
-  -L "t1_anonymous_profile_creation_rate=400 800 1200" \
-  -L "t2_profile_update_rate=400 800 1200" \
-  -L "t3_registration_sync_rate=<3 rates>" \
+two-node-cluster/start-performance.sh -D ... -M c6i.2xlarge -Q 10g -E db.m6i.2xlarge \
+  -s cds-1-0-0-seed-100k-e3f2 -- \
+  -d 10 -w 3 -u E2F1 -X level -q 10 -c "10 50 200 500" -t "100 250 500" \
+  -i t1_anonymous_profile_creation,t2_profile_update,t3_registration_sync,t4_login_sync_rate,t5_profile_link,t7_unification_,t7_backlog_,s1_,s2_ \
+  -e t1_anonymous_profile_creation_rate,t2_profile_update_rate,t3_registration_sync_rate \
   -L "t4_login_sync_rate=50 75 100" \
-  -L "t7_unification_e1=<3 rates>" -L "t7_unification_f1=<3 rates>" \
-  -L "t7_unification_e1f1=<3 rates>" -L "t7_unification_e2f1=<3 rates>" \
-  -L "t7_unification_e2f2=<3 rates>" -L "t7_unification_e3f2=<3 rates>" \
-  -L "s1_search_exact_email=10 50 100" -L "s2_search_fuzzy_name=10 25"
+  -L "t5_profile_link=50 200" \
+  -L "s1_search_exact_email=50 100" \
+  -L "s2_search_fuzzy_name=10 25"
 ```
 
-For the other deployments, use the rates of the table above. If the capacity of a
-deployment is more than 10 % different from the estimate, change its rates and tell the
-reviewers.
+| Deployment | Start script | `-E` | `-L "t4_login_sync_rate=..."` |
+|------------|--------------|------|-------------------------------|
+| Single Node 2 Core | `single-node/start-performance.sh` | `db.m6i.2xlarge` | the rates from run F |
+| Two Node 2 Core | `two-node-cluster/start-performance.sh` | `db.m6i.2xlarge` | `50 75 100` |
+| Three Node 2 Core | `three-node-cluster/start-performance.sh` | `db.m6i.4xlarge` | the rates from run F |
 
-**Passes 2 and 3 (Two Node 2 Core only): the capacity tests T1 to T3 again.**
+The other options are the same for all deployments. The options select the levels in this
+order: `-L`, the levels of the scenario line, then `-c` (users) or `-t` (rates):
+
+- `-c` gives the levels of T1 to T3. T5 has no levels in its line, so it needs `-L`.
+- `-t` gives the levels of the 6 T7 scenarios. The backlog scenarios have `drain` in their
+  line, so `-t` does not change them.
+- T4, S1, and S2 have levels in their lines, so they need `-L`.
+
+The command runs 45 levels: T1 to T3 at 4 levels (12), T5 at 2, T7 at 18, T4 at 3, the
+backlog at 6, S1 at 2, and S2 at 2. The scenarios run in the order of the runner list, not
+in the order of `-i`.
+
+### Passes 2 and 3 (Two Node 2 Core only)
+
+The capacity tests T1 to T3 again. Start each pass on the bastion node after you collect the
+pass before it (see "Start a run"):
 
 ```
--d 15 -w 5 -u E2F1 -X level -q 10 -c "10 50 100 200 500" \
+-d 10 -w 3 -u E2F1 -X level -q 10 -c "10 50 200 500" \
   -i t1_anonymous_profile_creation,t2_profile_update,t3_registration_sync -e _rate
 ```
 
+This runs 12 levels.
+
+### Name filters
+
+`-i` and `-e` select a scenario if its name contains one of the texts. Thus:
+
+- `-e _rate` also removes `t4_login_sync_rate`. Pass 1 gives the full names of the 3
+  fixed-rate T1 to T3 scenarios in `-e`.
+- `-i t4_login_sync` also selects the closed `t4_login_sync`. Pass 1 uses
+  `t4_login_sync_rate`.
+- `-i t7_unification_e1` also selects `t7_unification_e1f1`, and `-i t7_backlog_e1` also
+  selects `t7_backlog_e1f1`. Pass 1 selects all 6 rule sets, so this does not apply.
+
+To run the levels of one rule set again:
+
+| Rule set | T7 | Backlog |
+|----------|----|---------|
+| E1 | `-i t7_unification_e1 -e e1f1` | `-i t7_backlog_e1 -e t7_backlog_e1f1` |
+| F1, E1F1, E2F1, E2F2, E3F2 | `-i t7_unification_<name>` | `-i t7_backlog_<name>` |
+
+`<name>` is the rule set name in lowercase, for example `e2f1`.
+
 ### Time
 
-The times include about 2 minutes for each level for the restore and the queue drain. A
-backlog level takes about 5 minutes.
+One level takes about 11 minutes: 10 minutes of load, and about 1 minute for the restore
+and the queue check. The queue wait can add up to 10 minutes after a level: after the T3
+levels (the closed T3 fills the queue), and after the T7 levels above the matching rate.
+The stack, the setup from the snapshot, and the collection take about 1.3 hours.
 
-| Run | Levels | Time |
-|-----|--------|------|
-| Two Node 2 Core: the seed | | about 1.5 h |
-| Two Node 2 Core: command A (T1 to T3 at 5 levels, T5 at 3, 6 backlog levels) | 24 | about 5.5 h |
-| Each deployment: command B (T1 to T4 at 3 rates, T7 at 3 rates for 6 rule sets, S1 at 3, S2 at 2) | 35 | about 10 h |
-| Two Node 2 Core: passes 2 and 3 | 2 x 15 | about 9 h |
-| Single Node 2 Core: command A (4 levels) | 21 | about 4.5 h |
-| Three Node 2 Core: command A (6 levels) | 27 | about 6.5 h |
+| Deployment | Levels | Time | With the longest queue waits |
+|------------|--------|------|------------------------------|
+| Single Node 2 Core | 45 | about 9.5 h | about 12 h |
+| Two Node 2 Core: pass 1 | 45 | about 9.5 h | about 12 h |
+| Two Node 2 Core: passes 2 and 3 | 2 x 12 | about 5 h | about 6 h |
+| Three Node 2 Core | 45 | about 9.5 h | about 12 h |
 
 With two stacks at the same time:
 
-- Stack 1: Two Node 2 Core: the seed, commands A and B, then passes 2 and 3. About 26 hours.
-- Stack 2 (after the new snapshot): Single Node 2 Core, commands A and B, then Three Node 2
-  Core on a new stack with db.m6i.4xlarge, commands A and B. About 31 hours.
+- Stack 1: Two Node 2 Core, pass 1, then passes 2 and 3. About 14.5 to 18.5 hours.
+- Stack 2: Single Node 2 Core. Then Three Node 2 Core on a new stack. About 19 to 24
+  hours.
 
-Thus the final runs take about 2 days, and one more day stays in reserve for a run that
+Thus the final runs take about 1 day, and one more day stays in reserve for a run that
 fails.
 
 ## Results to keep

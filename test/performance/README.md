@@ -52,7 +52,11 @@ performance work (`cds-test-cases-plan.md`). `perf-test-cds.sh -l` lists the sce
 | `s3_search_contains_email` | S3. `GET /profiles?filter=traits.email co <local part>`. | users (default `10 50 100`) | `1 Search Contains Email` |
 | `s4_list_by_last_name` | S4. `GET /profiles?filter=traits.last_name eq <name>&page_size=20`. | users (default `10 50 100`) | `1 List By Last Name` |
 
-The scenarios after T8 are for the publication runs. See [PUBLICATION-RUNS.md](PUBLICATION-RUNS.md).
+The scenarios after T8 are the fixed-rate and search scenarios. The publication runs use the
+closed model with no think time for T1, T2, T3, T5, S1, and S2, and fixed rates for T4, T7,
+and the backlog test. They do not use the fixed-rate T1 to T3 scenarios (`*_rate`). Each
+level runs 10 minutes with 3 minutes of warm-up (`-d 10 -w 3`). The method, the levels,
+and the commands are in [PUBLICATION-RUNS.md](PUBLICATION-RUNS.md).
 
 **Load.** In the users mode, each level is a number of concurrent users (`-c`). In the
 rate mode, each level is an arrival rate in jobs for each second (`-t`, default
@@ -139,8 +143,15 @@ users of the seed profiles and the dump. `seed.log` has the time of each seed st
 -- -i t7_backlog_                   the backlog level of all rule sets
 ```
 
-`-i` and `-e` match a part of the name. Thus `-i t7_unification_e1` also selects
-`t7_unification_e1f1`. To select only E1, add `-e e1f1`.
+`-i` and `-e` match a part of the name. Thus:
+
+- `-i t7_unification_e1` also selects `t7_unification_e1f1`. To select only E1, add
+  `-e e1f1`.
+- `-i t7_backlog_e1` also selects `t7_backlog_e1f1`. To select only E1, add
+  `-e t7_backlog_e1f1`.
+- `-i t4_login_sync` also selects `t4_login_sync_rate`, and `-e _rate` also removes
+  `t4_login_sync_rate`. To keep the fixed-rate T4 and remove the fixed-rate T1 to T3, give
+  their full names: `-e t1_anonymous_profile_creation_rate,t2_profile_update_rate,t3_registration_sync_rate`.
 
 ## Local run
 
@@ -373,7 +384,7 @@ Tools on the operator machine: `aws` (CLI v2), `jq`, `ssh`, `scp`, `openssl`, `z
 4. Run the full tests. The script deletes the stack at the end, also after an error:
 
    ```bash
-   ./test/performance/two-node-cluster/start-performance.sh <options> -- -c "50 100 150 300 500" -d 15 -w 5
+   ./test/performance/two-node-cluster/start-performance.sh <options> -- -c "10 50 200 500" -d 10 -w 3
    ```
 
 The tests run on the bastion node under `nohup`. If the SSH connection stops, the tests
